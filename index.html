@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Trénink">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Trénink</title>
+<style>
+:root{
+  --bg:#0f1115;--card:#1a1d24;--card2:#252a34;--text:#f2f4f8;--muted:#8d95a5;
+  --accent:#ffd60a;--accent-text:#121212;--ok:#34c759;--danger:#ff453a;--line:#2e3440;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;font-size:17px;line-height:1.35}
+body{padding-top:env(safe-area-inset-top);min-height:100vh;overscroll-behavior-y:none}
+.wrap{max-width:560px;margin:0 auto;padding:12px 16px calc(96px + env(safe-area-inset-bottom))}
+h1{font-size:30px;margin:10px 0 16px;letter-spacing:-.5px}
+h2{font-size:20px;margin:22px 0 10px}
+h3{font-size:17px;margin:0 0 6px}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+.card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center}
+.row.between{justify-content:space-between}
+.grow{flex:1;min-width:0}
+button{font:inherit;color:inherit;border:0;background:var(--card2);border-radius:12px;padding:12px 14px;cursor:pointer;touch-action:manipulation}
+button:active{opacity:.7}
+button.primary{background:var(--accent);color:var(--accent-text);font-weight:700}
+button.danger{color:var(--danger)}
+button.ghost{background:none;padding:8px}
+button.block{display:block;width:100%}
+button.big{padding:18px;font-size:19px}
+button:disabled{opacity:.35}
+input,select{font:inherit;font-size:17px;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-width:0}
+input:focus,select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 4px;text-transform:uppercase;letter-spacing:.4px}
+.badge{display:inline-block;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:3px 8px;border-radius:6px;background:var(--accent);color:var(--accent-text)}
+.badge.gray{background:var(--card2);color:var(--muted)}
+.badge.ok{background:var(--ok);color:#06210d}
+
+/* home */
+.wk{display:block;width:100%;text-align:left;background:var(--card);padding:16px;border-radius:16px;margin-bottom:12px}
+.wk .name{font-size:21px;font-weight:700}
+.wk ul{margin:8px 0 0;padding:0;list-style:none;color:var(--muted);font-size:14px}
+.wk.next{outline:2px solid var(--accent)}
+.resume{background:var(--accent);color:var(--accent-text)}
+.resume .muted{color:#4a4200}
+
+/* workout */
+.topbar{display:flex;align-items:center;gap:8px;margin:6px 0 10px}
+.progress{height:6px;background:var(--card2);border-radius:3px;overflow:hidden;margin-bottom:14px}
+.progress>div{height:100%;background:var(--accent);transition:width .25s}
+.exname{font-size:28px;font-weight:800;letter-spacing:-.5px;margin:8px 0 4px;line-height:1.15}
+.setno{font-size:22px;font-weight:700}
+.setno .dots{display:inline-flex;gap:5px;margin-left:10px;vertical-align:middle}
+.dots i{width:10px;height:10px;border-radius:50%;background:var(--card2);display:inline-block}
+.dots i.done{background:var(--ok)}
+.dots i.cur{background:var(--accent)}
+.target{font-size:18px;margin-top:6px}
+.target b{color:var(--accent)}
+.info{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.info .card{margin:0;padding:12px}
+.info .val{font-size:19px;font-weight:700;margin-top:2px}
+.sets{margin:6px 0 0;padding:0;list-style:none;font-size:14px;color:var(--muted)}
+.sets li.hl{color:var(--text);font-weight:600}
+.stepper{display:flex;gap:6px;align-items:stretch}
+.stepper button{width:56px;font-size:24px;font-weight:700;padding:0}
+.stepper input{text-align:center;font-size:26px;font-weight:700;padding:12px 4px}
+.inputs{display:grid;grid-template-columns:1fr;gap:12px;margin-bottom:14px}
+.rest{font-variant-numeric:tabular-nums}
+.nav3{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+
+/* tabbar */
+.tabbar{position:fixed;left:0;right:0;bottom:0;display:flex;background:rgba(18,20,26,.94);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom);z-index:10}
+.tabbar button{flex:1;background:none;border-radius:0;padding:9px 0 7px;font-size:11px;color:var(--muted);
+  display:flex;flex-direction:column;align-items:center;gap:2px}
+.tabbar button .ic{font-size:22px;line-height:1;filter:grayscale(1)}
+.tabbar button.on{color:var(--accent)}
+.tabbar button.on .ic{filter:none}
+
+/* plan editor */
+.blk{background:var(--card);border-radius:16px;padding:12px;margin-bottom:12px}
+.blk .exrow{display:flex;gap:6px;margin-bottom:8px}
+.blk .exrow select{width:84px;flex:none}
+.blk .nums{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.iconbtn{padding:8px 11px;font-size:16px}
+.seg{display:flex;background:var(--card2);border-radius:10px;padding:3px;margin-bottom:14px}
+.seg button{flex:1;background:none;padding:8px;border-radius:8px;font-size:15px}
+.seg button.on{background:var(--card);font-weight:700}
+
+.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 14px);transform:translateX(-50%);
+  background:#fff;color:#111;padding:12px 18px;border-radius:14px;font-weight:700;z-index:50;
+  box-shadow:0 8px 30px rgba(0,0,0,.4);max-width:90vw;text-align:center;animation:pop .2s}
+@keyframes pop{from{opacity:0;transform:translate(-50%,-8px)}}
+table.hist{width:100%;border-collapse:collapse;font-size:15px}
+table.hist td{padding:5px 0;border-bottom:1px solid var(--line)}
+table.hist td:last-child{text-align:right}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<datalist id="exnames"></datalist>
+<script>
+'use strict';
+/* ---------- storage ---------- */
+const LS = { plan: 'wt.plan', hist: 'wt.history', cur: 'wt.current' };
+function load(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+function save(k, v) {
+  try { localStorage.setItem(k, JSON.stringify(v)); }
+  catch (e) { alert('Nepodařilo se uložit data: ' + e.message); }
+}
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+/* ---------- default plan (z obrázku) ---------- */
+const ex = (name, metric = 'kg') => ({ name, metric });
+const blk = (sets, reps, ...exercises) => ({ id: uid(), sets, reps, exercises });
+function defaultPlan() {
+  return { workouts: [
+    { id: uid(), name: 'Full Body A', blocks: [
+      blk(3, '8-12', ex('Incline Dumbbell Press')),
+      blk(3, '6-8', ex('Barbell Squats')),
+      blk(3, '8-12', ex('Dumbbell Chest-Supported Row')),
+      blk(3, '10-15', ex('Leg Curls')),
+      blk(3, '8-12', ex('Incline Dumbbell Curls'), ex('Dumbbell Tricep Overhead Extensions')),
+    ]},
+    { id: uid(), name: 'Full Body B', blocks: [
+      blk(3, '4-6', ex('Barbell Bench Press')),
+      blk(3, '6-8', ex('Romanian Deadlift')),
+      blk(3, '8-12', ex('Lat Pulldown')),
+      blk(3, '6-10', ex('Walking Lunges')),
+      blk(3, '10-15', ex('Cable Lateral Raises'), ex('Reverse Crunches')),
+    ]},
+    { id: uid(), name: 'Full Body C', blocks: [
+      blk(3, '8-12', ex('Seated Dumbbell Shoulder Press')),
+      blk(3, '8-12', ex('Dumbbell Row')),
+      blk(3, '10-15', ex('Barbell Hip Thrust')),
+      blk(3, '10-15', ex('Leg Extensions')),
+      blk(3, '10-15', ex('Seated Chest Flyes')),
+      blk(3, '10-15', ex('Standing Calf Raises'), ex('Reverse Cable Flyes')),
+    ]},
+  ]};
+}
+
+let plan = load(LS.plan, null);
+if (!plan || !Array.isArray(plan.workouts)) { plan = defaultPlan(); save(LS.plan, plan); }
+let history = load(LS.hist, []);
+let cur = load(LS.cur, null);
+let view = { name: 'home' };
+
+const savePlan = () => save(LS.plan, plan);
+const saveHist = () => save(LS.hist, history);
+const saveCur = () => cur ? save(LS.cur, cur) : localStorage.removeItem(LS.cur);
+
+/* ---------- helpers ---------- */
+const $app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const keyOf = n => String(n).trim().toLowerCase().replace(/\s+/g, ' ');
+const fmtNum = n => (Math.round(n * 100) / 100).toString().replace('.', ',');
+const unitOf = m => m === 's' ? 's' : 'kg';
+const fmtSet = e => `${fmtNum(e.value)} ${unitOf(e.metric)} × ${e.reps}`;
+const fmtDate = ts => new Date(ts).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' });
+const fmtDay = ts => new Date(ts).toLocaleDateString('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric' });
+const fmtDur = ms => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const parseNum = s => parseFloat(String(s).replace(',', '.').trim());
+const repsTxt = r => String(r).replace('-', '–');
+
+function toast(msg) {
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
+}
+
+// is set a better than b? (vyšší váha, při shodě více opakování)
+function better(a, b) {
+  if (!b) return true;
+  if (a.value !== b.value) return a.value > b.value;
+  return a.reps > b.reps;
+}
+// rekord cviku z historie (+ volitelně z rozpracovaného tréninku, kromě kroku excludeIdx)
+function bestOf(key, withCur = true, excludeIdx = -1) {
+  let best = null;
+  for (const s of history) for (const e of s.entries)
+    if (e.key === key && better(e, best)) best = { ...e, date: s.date };
+  if (withCur && cur) cur.steps.forEach((st, i) => {
+    const r = cur.results[i];
+    if (i !== excludeIdx && st.key === key && r && !r.skipped && better(r, best))
+      best = { ...r, metric: st.metric, date: r.ts };
+  });
+  return best;
+}
+function lastSession(key) {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const es = history[i].entries.filter(e => e.key === key);
+    if (es.length) return { date: history[i].date, entries: es };
+  }
+  return null;
+}
+function lastDoneOf(workoutId) {
+  for (let i = history.length - 1; i >= 0; i--) if (history[i].workoutId === workoutId) return history[i].date;
+  return null;
+}
+function nextWorkoutId() {
+  if (!plan.workouts.length) return null;
+  const last = history[history.length - 1];
+  if (!last) return plan.workouts[0].id;
+  const i = plan.workouts.findIndex(w => w.id === last.workoutId);
+  return plan.workouts[(i + 1) % plan.workouts.length].id;
+}
+function refreshDatalist() {
+  const names = new Set();
+  plan.workouts.forEach(w => w.blocks.forEach(b => b.exercises.forEach(e => e.name && names.add(e.name))));
+  history.forEach(s => s.entries.forEach(e => names.add(e.name)));
+  document.getElementById('exnames').innerHTML = [...names].sort().map(n => `<option value="${esc(n)}">`).join('');
+}
+
+/* ---------- workout logic ---------- */
+// Superset = blok s více cviky; série se střídají A1, B1, A2, B2, ...
+function buildSteps(w) {
+  const steps = [];
+  const blocks = w.blocks
+    .map(b => ({ ...b, exercises: b.exercises.filter(e => e.name.trim()) }))
+    .filter(b => b.exercises.length && b.sets > 0);
+  blocks.forEach((b, bi) => {
+    for (let s = 1; s <= b.sets; s++) b.exercises.forEach((e, ei) => steps.push({
+      bi, ei, nEx: b.exercises.length, name: e.name.trim(), key: keyOf(e.name), metric: e.metric || 'kg',
+      set: s, sets: b.sets, reps: b.reps,
+      partners: b.exercises.length > 1 ? b.exercises.filter((_, j) => j !== ei).map(x => x.name.trim()) : null,
+    }));
+  });
+  return { steps, blockCount: blocks.length };
+}
+function startWorkout(id) {
+  const w = plan.workouts.find(x => x.id === id); if (!w) return;
+  const { steps, blockCount } = buildSteps(w);
+  if (!steps.length) { toast('Trénink nemá žádné cviky'); return; }
+  cur = { workoutId: w.id, workoutName: w.name, startedAt: Date.now(), steps, blockCount,
+          results: steps.map(() => null), idx: 0, lastTs: null };
+  saveCur(); go('workout');
+}
+function prefill(idx) {
+  const st = cur.steps[idx], r = cur.results[idx];
+  if (r && !r.skipped) return { value: r.value, reps: r.reps };
+  for (let i = idx - 1; i >= 0; i--) {
+    const p = cur.results[i];
+    if (cur.steps[i].key === st.key && p && !p.skipped) return { value: p.value, reps: p.reps };
+  }
+  const last = lastSession(st.key);
+  if (last) {
+    const e = last.entries.find(x => x.set === st.set) || last.entries[last.entries.length - 1];
+    return { value: e.value, reps: e.reps };
+  }
+  return { value: '', reps: '' };
+}
+function advance() {
+  const n = cur.steps.length;
+  let next = cur.idx + 1;
+  while (next < n && cur.results[next]) next++;          // přeskoč už vyplněné (po návratu zpět)
+  if (next >= n) { const firstEmpty = cur.results.findIndex(r => !r); next = firstEmpty; }
+  if (next === -1 || next >= n) { finishWorkout(); return; }
+  cur.idx = next; saveCur(); render();
+}
+function finishWorkout() {
+  const entries = [];
+  cur.steps.forEach((st, i) => {
+    const r = cur.results[i];
+    if (r && !r.skipped) entries.push({ key: st.key, name: st.name, metric: st.metric, set: st.set, value: r.value, reps: r.reps });
+  });
+  let session = null, prs = [];
+  if (entries.length) {
+    session = { id: uid(), workoutId: cur.workoutId, workoutName: cur.workoutName, date: cur.startedAt,
+                end: Date.now(), entries };
+    const keys = [...new Set(entries.map(e => e.key))];
+    for (const k of keys) {
+      let before = null;
+      for (const s of history) for (const e of s.entries) if (e.key === k && better(e, before)) before = e;
+      let bestNow = null;
+      for (const e of entries) if (e.key === k && better(e, bestNow)) bestNow = e;
+      if (before && better(bestNow, before)) prs.push({ now: bestNow, before });
+    }
+    history.push(session); saveHist();
+  }
+  cur = null; saveCur();
+  go('summary', { session, prs });
+}
+
+/* ---------- views ---------- */
+function tabbar(active) {
+  const t = (id, ic, label) => `<button data-a="tab" data-v="${id}" class="${active === id ? 'on' : ''}"><span class="ic">${ic}</span>${label}</button>`;
+  return `<nav class="tabbar">${t('home', '🏋️', 'Trénink')}${t('history', '📅', 'Historie')}${t('plan', '📝', 'Plán')}${t('data', '⚙️', 'Data')}</nav>`;
+}
+
+function vHome() {
+  const nextId = nextWorkoutId();
+  let h = `<div class="wrap"><h1>Trénink</h1>`;
+  if (cur) {
+    const done = cur.results.filter(Boolean).length;
+    h += `<button class="wk resume" data-a="resume">
+      <div class="name">▶ Pokračovat: ${esc(cur.workoutName)}</div>
+      <div class="muted small">Rozpracováno · ${done}/${cur.steps.length} sérií · začátek ${new Date(cur.startedAt).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })}</div>
+    </button>`;
+  }
+  if (!plan.workouts.length) h += `<div class="card muted">Plán je prázdný. Přidej trénink v záložce Plán.</div>`;
+  for (const w of plan.workouts) {
+    const last = lastDoneOf(w.id);
+    const isNext = !cur && w.id === nextId;
+    h += `<button class="wk ${isNext ? 'next' : ''}" data-a="start" data-id="${w.id}">
+      <div class="row between"><span class="name">${esc(w.name)}</span>${isNext ? '<span class="badge">Na řadě</span>' : ''}</div>
+      <div class="muted small">${last ? 'Naposledy ' + fmtDay(last) : 'Zatím necvičeno'}</div>
+      <ul>${w.blocks.map(b => `<li>${b.exercises.length > 1 ? '⇄ ' : ''}${b.exercises.map(e => esc(e.name)).join(' + ')} · ${b.sets}×${esc(repsTxt(b.reps))}</li>`).join('')}</ul>
+    </button>`;
+  }
+  return h + `</div>` + tabbar('home');
+}
+
+function vWorkout() {
+  const st = cur.steps[cur.idx], n = cur.steps.length;
+  const doneCount = cur.results.filter(Boolean).length;
+  const last = lastSession(st.key);
+  const rec = bestOf(st.key, true, cur.idx);
+  const pre = prefill(cur.idx);
+  const u = unitOf(st.metric);
+  const today = [];
+  cur.steps.forEach((s, i) => { const r = cur.results[i]; if (i !== cur.idx && s.key === st.key && r && !r.skipped) today.push({ set: s.set, ...r, metric: s.metric }); });
+  const dots = Array.from({ length: st.sets }, (_, i) => {
+    const s = i + 1;
+    const idx = cur.steps.findIndex(x => x.key === st.key && x.bi === st.bi && x.set === s);
+    const cls = s === st.set ? 'cur' : (idx >= 0 && cur.results[idx] ? 'done' : '');
+    return `<i class="${cls}"></i>`;
+  }).join('');
+  const nextStep = cur.steps.slice(cur.idx + 1).find((s, j) => !cur.results[cur.idx + 1 + j]);
+
+  let h = `<div class="wrap">
+  <div class="topbar">
+    <button class="ghost" data-a="home">‹ Domů</button>
+    <div class="grow" style="text-align:center;font-weight:700">${esc(cur.workoutName)}</div>
+    <button class="ghost" data-a="finish">Ukončit</button>
+  </div>
+  <div class="progress"><div style="width:${Math.round(doneCount / n * 100)}%"></div></div>
+  <div class="row between small muted">
+    <span>Cvik ${st.bi + 1} / ${cur.blockCount} · hotovo ${doneCount}/${n} sérií</span>
+    <span class="rest" id="rest"></span>
+  </div>
+  <div class="card" style="margin-top:10px">
+    ${st.partners ? `<span class="badge">Superset ${st.ei + 1}/${st.nEx}</span> <span class="small muted">s ${st.partners.map(esc).join(', ')}</span>` : ''}
+    <div class="exname">${esc(st.name)}</div>
+    <div class="setno">Série ${st.set} / ${st.sets}<span class="dots">${dots}</span></div>
+    <div class="target">Cíl: <b>${esc(repsTxt(st.reps))}</b> opakování</div>
+  </div>
+  <div class="info">
+    <div class="card">
+      <label class="lbl">Minule${last ? ' · ' + fmtDay(last.date) : ''}</label>
+      ${last ? `<ul class="sets">${last.entries.map(e => `<li class="${e.set === st.set ? 'hl' : ''}">S${e.set}: ${fmtSet(e)}</li>`).join('')}</ul>` : '<div class="muted small">Zatím nic</div>'}
+    </div>
+    <div class="card">
+      <label class="lbl">🏆 Rekord</label>
+      ${rec ? `<div class="val">${fmtSet(rec)}</div><div class="muted small">${fmtDate(rec.date)}</div>` : '<div class="muted small">Zatím žádný</div>'}
+      ${today.length ? `<label class="lbl" style="margin-top:8px">Dnes</label><ul class="sets">${today.map(e => `<li>S${e.set}: ${fmtSet(e)}</li>`).join('')}</ul>` : ''}
+    </div>
+  </div>
+  <div class="inputs">
+    <div>
+      <label class="lbl">${st.metric === 's' ? 'Čas (s)' : 'Váha (kg)'}</label>
+      <div class="stepper">
+        <button data-a="step" data-f="value" data-d="${st.metric === 's' ? -5 : -2.5}">−</button>
+        <input id="in-value" inputmode="decimal" autocomplete="off" value="${esc(pre.value === '' ? '' : fmtNum(pre.value))}" placeholder="0">
+        <button data-a="step" data-f="value" data-d="${st.metric === 's' ? 5 : 2.5}">+</button>
+      </div>
+    </div>
+    <div>
+      <label class="lbl">Opakování</label>
+      <div class="stepper">
+        <button data-a="step" data-f="reps" data-d="-1">−</button>
+        <input id="in-reps" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${esc(pre.reps)}" placeholder="0">
+        <button data-a="step" data-f="reps" data-d="1">+</button>
+      </div>
+    </div>
+  </div>
+  <button class="primary block big" data-a="saveset">✓ Uložit sérii</button>
+  <div class="nav3">
+    <button data-a="back" ${cur.idx === 0 ? 'disabled' : ''}>‹ Předchozí</button>
+    <button data-a="skip">Přeskočit ›</button>
+  </div>
+  ${nextStep ? `<p class="muted small" style="text-align:center;margin-top:16px">Další: ${esc(nextStep.name)} · série ${nextStep.set}/${nextStep.sets}</p>`
+             : `<p class="muted small" style="text-align:center;margin-top:16px">Poslední série tréninku 💪</p>`}
+  </div>`;
+  return h;
+}
+
+function vSummary() {
+  const { session, prs } = view.data || {};
+  let h = `<div class="wrap"><h1>Hotovo! 🎉</h1>`;
+  if (!session) {
+    h += `<div class="card muted">Nebyla uložena žádná série, trénink se do historie nezapsal.</div>`;
+  } else {
+    h += `<div class="card"><h3>${esc(session.workoutName)}</h3>
+      <div class="muted">${fmtDate(session.date)} · ${fmtDur(session.end - session.date)} · ${session.entries.length} sérií</div></div>`;
+    if (prs.length) h += `<h2>🏆 Nové rekordy</h2>` + prs.map(p => `<div class="card"><b>${esc(p.now.name)}</b><div>${fmtSet(p.now)} <span class="muted small">(dříve ${fmtSet(p.before)})</span></div></div>`).join('');
+    h += `<h2>Přehled</h2>` + sessionTable(session);
+  }
+  return h + `<button class="primary block big" data-a="tab" data-v="home" style="margin-top:16px">Zpět na začátek</button></div>`;
+}
+
+function sessionTable(s) {
+  const groups = [];
+  for (const e of s.entries) {
+    let g = groups.find(x => x.key === e.key);
+    if (!g) { g = { key: e.key, name: e.name, sets: [] }; groups.push(g); }
+    g.sets.push(e);
+  }
+  return groups.map(g => `<div class="card"><h3>${esc(g.name)}</h3><table class="hist">${g.sets.map(e => `<tr><td class="muted">Série ${e.set}</td><td>${fmtSet(e)}</td></tr>`).join('')}</table></div>`).join('');
+}
+
+function vHistory() {
+  const mode = view.data?.mode || 'sessions';
+  let h = `<div class="wrap"><h1>Historie</h1>
+    <div class="seg"><button data-a="histmode" data-v="sessions" class="${mode === 'sessions' ? 'on' : ''}">Tréninky</button>
+    <button data-a="histmode" data-v="records" class="${mode === 'records' ? 'on' : ''}">Rekordy</button></div>`;
+  if (mode === 'records') {
+    const keys = new Map();
+    history.forEach(s => s.entries.forEach(e => keys.set(e.key, e.name)));
+    if (!keys.size) h += `<div class="card muted">Zatím žádná data.</div>`;
+    else h += `<div class="card"><table class="hist">${[...keys].sort((a, b) => a[1].localeCompare(b[1])).map(([k, name]) => {
+      const r = bestOf(k, false); return `<tr><td>${esc(name)}<div class="muted small">${fmtDate(r.date)}</div></td><td><b>${fmtSet(r)}</b></td></tr>`;
+    }).join('')}</table></div>`;
+  } else {
+    if (!history.length) h += `<div class="card muted">Zatím žádný odcvičený trénink.</div>`;
+    for (const s of [...history].reverse()) {
+      h += `<button class="wk" data-a="session" data-id="${s.id}">
+        <div class="row between"><span class="name" style="font-size:18px">${esc(s.workoutName)}</span><span class="muted small">${fmtDay(s.date)}</span></div>
+        <div class="muted small">${s.entries.length} sérií · ${fmtDur(s.end - s.date)}</div></button>`;
+    }
+  }
+  return h + `</div>` + tabbar('history');
+}
+
+function vSession() {
+  const s = history.find(x => x.id === view.data.id);
+  if (!s) return vHistory();
+  return `<div class="wrap"><div class="topbar"><button class="ghost" data-a="tab" data-v="history">‹ Historie</button></div>
+    <h1 style="margin-bottom:4px">${esc(s.workoutName)}</h1>
+    <p class="muted" style="margin-top:0">${fmtDate(s.date)} · ${fmtDur(s.end - s.date)} · ${s.entries.length} sérií</p>
+    ${sessionTable(s)}
+    <button class="block danger" data-a="delsession" data-id="${s.id}" style="margin-top:20px">Smazat tento trénink</button>
+  </div>` + tabbar('history');
+}
+
+function vPlan() {
+  let h = `<div class="wrap"><h1>Tréninkový plán</h1>
+    <p class="muted small">Tréninky se nabízejí v tomto pořadí („Na řadě“ je ten po naposledy odcvičeném).</p>`;
+  plan.workouts.forEach((w, i) => {
+    h += `<div class="card"><div class="row">
+      <div class="grow" data-a="editw" data-id="${w.id}" style="cursor:pointer"><div style="font-weight:700;font-size:19px">${esc(w.name)}</div>
+      <div class="muted small">${w.blocks.length} cviků · ${w.blocks.reduce((a, b) => a + b.sets * b.exercises.length, 0)} sérií</div></div>
+      <button class="iconbtn" data-a="wmove" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''}>↑</button>
+      <button class="iconbtn" data-a="wmove" data-i="${i}" data-d="1" ${i === plan.workouts.length - 1 ? 'disabled' : ''}>↓</button>
+      <button class="iconbtn" data-a="editw" data-id="${w.id}">Upravit</button>
+    </div></div>`;
+  });
+  h += `<button class="block primary" data-a="addw">+ Nový trénink</button>
+    <p class="muted small" style="margin-top:20px">Historie a rekordy se párují podle <b>názvu cviku</b>. Když cvik přejmenuješ, začne se mu počítat nová historie. Při psaní názvu se nabízejí už existující cviky.</p>
+  </div>`;
+  return h + tabbar('plan');
+}
+
+function vEditWorkout() {
+  const w = plan.workouts.find(x => x.id === view.data.id);
+  if (!w) return vPlan();
+  let h = `<div class="wrap"><div class="topbar"><button class="ghost" data-a="tab" data-v="plan">‹ Plán</button></div>
+    <label class="lbl">Název tréninku</label>
+    <input data-c="wname" value="${esc(w.name)}" style="font-size:20px;font-weight:700;margin-bottom:18px">`;
+  w.blocks.forEach((b, bi) => {
+    const ss = b.exercises.length > 1;
+    h += `<div class="blk">
+      <div class="row between" style="margin-bottom:8px">
+        <b>${bi + 1}. ${ss ? '<span class="badge">Superset</span>' : 'Cvik'}</b>
+        <div class="row">
+          <button class="iconbtn" data-a="bmove" data-b="${bi}" data-d="-1" ${bi === 0 ? 'disabled' : ''}>↑</button>
+          <button class="iconbtn" data-a="bmove" data-b="${bi}" data-d="1" ${bi === w.blocks.length - 1 ? 'disabled' : ''}>↓</button>
+          <button class="iconbtn danger" data-a="bdel" data-b="${bi}">🗑</button>
+        </div>
+      </div>
+      ${b.exercises.map((e, ei) => `<div class="exrow">
+        <input list="exnames" data-c="exname" data-b="${bi}" data-e="${ei}" value="${esc(e.name)}" placeholder="Název cviku">
+        <select data-c="exmetric" data-b="${bi}" data-e="${ei}"><option value="kg" ${e.metric !== 's' ? 'selected' : ''}>kg</option><option value="s" ${e.metric === 's' ? 'selected' : ''}>čas</option></select>
+        ${ss ? `<button class="iconbtn danger" data-a="exdel" data-b="${bi}" data-e="${ei}">×</button>` : ''}
+      </div>`).join('')}
+      <div class="nums">
+        <div><label class="lbl">Série</label><input type="number" inputmode="numeric" min="1" data-c="sets" data-b="${bi}" value="${b.sets}"></div>
+        <div><label class="lbl">Opakování</label><input data-c="reps" data-b="${bi}" value="${esc(b.reps)}" placeholder="např. 8-12"></div>
+      </div>
+      <button class="small" data-a="exadd" data-b="${bi}">+ Přidat cvik do supersetu</button>
+    </div>`;
+  });
+  h += `<button class="block primary" data-a="badd">+ Přidat cvik</button>
+    <button class="block danger" data-a="wdel" style="margin-top:28px">Smazat celý trénink</button></div>`;
+  return h + tabbar('plan');
+}
+
+function vData() {
+  const sets = history.reduce((a, s) => a + s.entries.length, 0);
+  const standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  return `<div class="wrap"><h1>Data</h1>
+    ${standalone ? '' : `<div class="card"><h3>📲 Přidat na plochu iPhonu</h3><div class="small muted">V Safari klepni na <b>Sdílet</b> → <b>Přidat na plochu</b>. Aplikace pak běží na celou obrazovku i offline.</div></div>`}
+    <div class="card"><div class="muted small">Uloženo: ${history.length} tréninků · ${sets} sérií · ${plan.workouts.length} tréninků v plánu</div>
+    <p class="small muted">Data jsou jen v tomto telefonu. Občas si udělej zálohu.</p>
+    <button class="block primary" data-a="export">⬇︎ Exportovat zálohu</button>
+    <button class="block" data-a="import" style="margin-top:10px">⬆︎ Obnovit ze zálohy…</button>
+    <input type="file" id="importfile" accept=".json,application/json" style="display:none"></div>
+    <div class="card"><h3>Obnovit výchozí plán</h3><div class="small muted" style="margin-bottom:10px">Nahradí plán původními tréninky A/B/C. Historie zůstane.</div>
+    <button class="block danger" data-a="resetplan">Obnovit výchozí plán</button></div>
+  </div>` + tabbar('data');
+}
+
+/* ---------- render / router ---------- */
+let restTimer = null;
+function go(name, data) { view = { name, data }; render(); window.scrollTo(0, 0); }
+function render() {
+  const V = { home: vHome, workout: vWorkout, summary: vSummary, history: vHistory, session: vSession, plan: vPlan, editw: vEditWorkout, data: vData };
+  if (view.name === 'workout' && !cur) view = { name: 'home' };
+  $app.innerHTML = (V[view.name] || vHome)();
+  refreshDatalist();
+  clearInterval(restTimer);
+  if (view.name === 'workout') { tickRest(); restTimer = setInterval(tickRest, 1000); }
+}
+function tickRest() {
+  const el = document.getElementById('rest'); if (!el || !cur || !cur.lastTs) { if (el) el.textContent = ''; return; }
+  const s = Math.floor((Date.now() - cur.lastTs) / 1000);
+  el.textContent = `⏱ pauza ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/* ---------- actions ---------- */
+const curW = () => plan.workouts.find(x => x.id === view.data?.id);
+const A = {
+  tab: d => go(d.v),
+  home: () => go('home'),
+  start: d => {
+    if (cur && !confirm(`Máš rozpracovaný trénink „${cur.workoutName}“. Zahodit ho a začít nový?`)) return;
+    startWorkout(d.id);
+  },
+  resume: () => go('workout'),
+  step: d => {
+    const inp = document.getElementById(d.f === 'value' ? 'in-value' : 'in-reps');
+    let v = parseNum(inp.value); if (isNaN(v)) v = 0;
+    v = Math.max(0, v + parseFloat(d.d));
+    inp.value = d.f === 'value' ? fmtNum(v) : String(Math.round(v));
+  },
+  saveset: () => {
+    const v = parseNum(document.getElementById('in-value').value);
+    const r = parseInt(document.getElementById('in-reps').value, 10);
+    if (isNaN(r) || r < 0) { toast('Zadej počet opakování'); return; }
+    const st = cur.steps[cur.idx];
+    const prev = bestOf(st.key, true, cur.idx);
+    const res = { value: isNaN(v) ? 0 : v, reps: r, ts: Date.now() };
+    cur.results[cur.idx] = res; cur.lastTs = res.ts;
+    if (prev && better(res, prev)) toast('🏆 Nový rekord!');
+    advance();
+  },
+  skip: () => { cur.results[cur.idx] = { skipped: true }; advance(); },
+  back: () => { if (cur.idx > 0) { cur.idx--; saveCur(); render(); } },
+  finish: () => {
+    const done = cur.results.filter(r => r && !r.skipped).length;
+    const left = cur.results.filter(r => !r).length;
+    if (!done) {
+      if (confirm('Zatím není uložená žádná série. Zrušit trénink?')) { cur = null; saveCur(); go('home'); }
+      return;
+    }
+    if (left && !confirm(`Zbývá ${left} sérií. Ukončit trénink a uložit to, co máš?`)) return;
+    finishWorkout();
+  },
+  histmode: d => go('history', { mode: d.v }),
+  session: d => go('session', { id: d.id }),
+  delsession: d => {
+    if (!confirm('Opravdu smazat tento trénink z historie?')) return;
+    history = history.filter(s => s.id !== d.id); saveHist(); go('history');
+  },
+  editw: d => go('editw', { id: d.id }),
+  wmove: d => {
+    const i = +d.i, j = i + +d.d; if (j < 0 || j >= plan.workouts.length) return;
+    [plan.workouts[i], plan.workouts[j]] = [plan.workouts[j], plan.workouts[i]]; savePlan(); render();
+  },
+  addw: () => {
+    const w = { id: uid(), name: 'Nový trénink', blocks: [blk(3, '8-12', ex(''))] };
+    plan.workouts.push(w); savePlan(); go('editw', { id: w.id });
+  },
+  wdel: () => {
+    const w = curW(); if (!confirm(`Smazat trénink „${w.name}“ z plánu? (Historie zůstane.)`)) return;
+    plan.workouts = plan.workouts.filter(x => x.id !== w.id); savePlan(); go('plan');
+  },
+  badd: () => { curW().blocks.push(blk(3, '8-12', ex(''))); savePlan(); render(); window.scrollTo(0, document.body.scrollHeight); },
+  bdel: d => {
+    const w = curW(), b = w.blocks[+d.b];
+    const nm = b.exercises.map(e => e.name).filter(Boolean).join(' + ') || 'tento cvik';
+    if (!confirm(`Odebrat ${nm}?`)) return;
+    w.blocks.splice(+d.b, 1); savePlan(); render();
+  },
+  bmove: d => {
+    const w = curW(), i = +d.b, j = i + +d.d; if (j < 0 || j >= w.blocks.length) return;
+    [w.blocks[i], w.blocks[j]] = [w.blocks[j], w.blocks[i]]; savePlan(); render();
+  },
+  exadd: d => { curW().blocks[+d.b].exercises.push(ex('')); savePlan(); render(); },
+  exdel: d => { const b = curW().blocks[+d.b]; b.exercises.splice(+d.e, 1); savePlan(); render(); },
+  export: exportData,
+  import: () => document.getElementById('importfile').click(),
+  resetplan: () => {
+    if (!confirm('Nahradit aktuální plán výchozím plánem A/B/C?')) return;
+    plan = defaultPlan(); savePlan(); toast('Plán obnoven'); render();
+  },
+};
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-a]'); if (!t || t.disabled) return;
+  const fn = A[t.dataset.a]; if (fn) fn(t.dataset, t);
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'importfile') { importData(t.files[0]); t.value = ''; return; }
+  const c = t.dataset.c; if (!c) return;
+  const w = curW(); if (!w) return;
+  const b = w.blocks[+t.dataset.b];
+  if (c === 'wname') w.name = t.value.trim() || 'Trénink';
+  if (c === 'exname') b.exercises[+t.dataset.e].name = t.value.trim();
+  if (c === 'exmetric') b.exercises[+t.dataset.e].metric = t.value;
+  if (c === 'sets') { const n = parseInt(t.value, 10); b.sets = n > 0 ? Math.min(n, 20) : 1; t.value = b.sets; }
+  if (c === 'reps') b.reps = t.value.trim() || '1';
+  savePlan();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && view.name === 'workout' && (e.target.id === 'in-value' || e.target.id === 'in-reps')) {
+    e.preventDefault();
+    if (e.target.id === 'in-value') document.getElementById('in-reps').focus(); else A.saveset();
+  }
+});
+document.addEventListener('focusin', e => { if (e.target.matches('#in-value,#in-reps')) setTimeout(() => e.target.select(), 0); });
+
+async function exportData() {
+  const data = { app: 'workout-tracker', version: 1, exportedAt: new Date().toISOString(), plan, history };
+  const name = `trenink-zaloha-${new Date().toISOString().slice(0, 10)}.json`;
+  const file = new File([JSON.stringify(data, null, 2)], name, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+async function importData(f) {
+  if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!d.plan || !Array.isArray(d.plan.workouts) || !Array.isArray(d.history)) throw new Error('Neplatný soubor zálohy');
+    if (!confirm(`Obnovit zálohu z ${d.exportedAt ? fmtDate(d.exportedAt) : '?'}? (${d.history.length} tréninků) Současná data se přepíšou.`)) return;
+    plan = d.plan; history = d.history; savePlan(); saveHist(); toast('Záloha obnovena'); render();
+  } catch (e) { alert('Import selhal: ' + e.message); }
+}
+
+/* ---------- init ---------- */
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && view.name === 'workout') tickRest(); });
+render();
+</script>
+</body>
+</html>
