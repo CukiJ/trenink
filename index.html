@@ -740,7 +740,7 @@ function dFinalize(date, targets, results) {
   dNotifyServer(date);
 }
 /* ---- upozornění v 7:00 (server na Cloudflare) ---- */
-const PUSH_URL = '__PUSH_URL__';
+const PUSH_URL = 'https://trenink-push.sulak-jiri.workers.dev';
 const VAPID_PUBLIC = 'BFBmCGttLBI2c_jaDLkJk7E3rEjE9Zm6hDQQUcnhlkqgg6piHLp4BVyGns2HquUvAC1ho187glATtWTGIIbCtOg';
 const pushReady = () => /^https:/.test(PUSH_URL);
 // dny, kdy upozornění nemá chodit: dnešek po zápisu + dny, kdy mají všechny cviky volno

@@ -8,7 +8,7 @@ crons = ["0 5,6 * * 1-6"]
 
 [[kv_namespaces]]
 binding = "KV"
-id = "__KV_ID__"
+id = "95241c1249ec497bac5b873f35147c93"
 
 [vars]
 VAPID_PUBLIC = "BFBmCGttLBI2c_jaDLkJk7E3rEjE9Zm6hDQQUcnhlkqgg6piHLp4BVyGns2HquUvAC1ho187glATtWTGIIbCtOg"
