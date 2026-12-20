@@ -105,6 +105,20 @@ label.lbl{display:block;font-size:13px;color:var(--muted);margin:0 0 4px;text-tr
 table.hist{width:100%;border-collapse:collapse;font-size:15px}
 table.hist td{padding:5px 0;border-bottom:1px solid var(--line)}
 table.hist td:last-child{text-align:right}
+
+/* daily */
+.tgt{font-variant-numeric:tabular-nums}
+.ok{color:var(--ok)} .fail{color:var(--danger)}
+table.grid{width:100%;border-collapse:collapse;font-size:15px;text-align:center;font-variant-numeric:tabular-nums}
+table.grid th{font-size:12px;color:var(--muted);font-weight:600;padding:4px 2px;text-transform:uppercase}
+table.grid td{padding:6px 2px;border-top:1px solid var(--line)}
+table.grid td.cur{background:var(--card2);border-radius:6px;color:var(--accent);font-weight:800}
+table.grid input{text-align:center;padding:8px 2px;font-size:18px;font-weight:700}
+.cd{font-size:96px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:-2px;margin:20px 0 4px}
+.bigtarget{font-size:72px;font-weight:800;text-align:center;line-height:1;margin:10px 0 2px;color:var(--accent)}
+.pt{display:grid;grid-template-columns:44px repeat(5,1fr);gap:5px;align-items:center;margin-bottom:5px}
+.pt input{padding:7px 2px;text-align:center;font-size:16px}
+.pt.curw span{color:var(--accent);font-weight:800}
 </style>
 </head>
 <body>
@@ -155,7 +169,7 @@ let plan = load(LS.plan, null);
 if (!plan || !Array.isArray(plan.workouts)) { plan = defaultPlan(); save(LS.plan, plan); }
 let history = load(LS.hist, []);
 let cur = load(LS.cur, null);
-let view = { name: 'home' };
+let view = { name: 'daily' };
 
 const savePlan = () => save(LS.plan, plan);
 const saveHist = () => save(LS.hist, history);
@@ -296,12 +310,12 @@ function finishWorkout() {
 /* ---------- views ---------- */
 function tabbar(active) {
   const t = (id, ic, label) => `<button data-a="tab" data-v="${id}" class="${active === id ? 'on' : ''}"><span class="ic">${ic}</span>${label}</button>`;
-  return `<nav class="tabbar">${t('home', '🏋️', 'Trénink')}${t('history', '📅', 'Historie')}${t('plan', '📝', 'Plán')}${t('data', '⚙️', 'Data')}</nav>`;
+  return `<nav class="tabbar">${t('daily', '☀️', 'Daily')}${t('home', '🏋️', 'Workout')}${t('history', '📅', 'Historie')}${t('plan', '📝', 'Plán')}${t('data', '⚙️', 'Data')}</nav>`;
 }
 
 function vHome() {
   const nextId = nextWorkoutId();
-  let h = `<div class="wrap"><h1>Trénink</h1>`;
+  let h = `<div class="wrap"><h1>Workout</h1>`;
   if (cur) {
     const done = cur.results.filter(Boolean).length;
     h += `<button class="wk resume" data-a="resume">
@@ -525,12 +539,16 @@ function vData() {
 let restTimer = null;
 function go(name, data) { view = { name, data }; render(); window.scrollTo(0, 0); }
 function render() {
-  const V = { home: vHome, workout: vWorkout, summary: vSummary, history: vHistory, session: vSession, plan: vPlan, editw: vEditWorkout, data: vData };
+  const V = { home: vHome, workout: vWorkout, summary: vSummary, history: vHistory, session: vSession, plan: vPlan, editw: vEditWorkout, data: vData,
+              daily: vDaily, drun: vDRun, ddone: vDDone, dlog: vDLog };
   if (view.name === 'workout' && !cur) view = { name: 'home' };
-  $app.innerHTML = (V[view.name] || vHome)();
+  if (view.name === 'drun' && !dst.cur) view = { name: 'daily' };
+  $app.innerHTML = (V[view.name] || vDaily)();
   refreshDatalist();
   clearInterval(restTimer);
   if (view.name === 'workout') { tickRest(); restTimer = setInterval(tickRest, 1000); }
+  if (view.name === 'drun' && dst.cur && dst.cur.restUntil) { tickDRest(); restTimer = setInterval(tickDRest, 250); }
+  updateWakeLock();
 }
 function tickRest() {
   const el = document.getElementById('rest'); if (!el || !cur || !cur.lastTs) { if (el) el.textContent = ''; return; }
@@ -617,6 +635,342 @@ const A = {
   },
 };
 
+/* =====================================================================
+   DAILY – shyby, kliky, dřepy (PO–SO), 5 kol: shyby → kliky → dřepy → pauza
+   ===================================================================== */
+LS.dcfg = 'wt.daily.cfg'; LS.dst = 'wt.daily.state';
+const DSETS = 5, DWEEK = 6;
+const DORDER = ['pull', 'push', 'squat'];
+const EXN = { pull: 'Shyby', push: 'Kliky', squat: 'Dřepy' };
+
+// Pravidlo pro shyby: týdny 1–4 dané, pak každý týden +1 do dvou sérií v pořadí 1→5 dokola;
+// série, která by přerostla předchozí, se přeskočí.
+function nextPullWeek(prev, w) {
+  const a = [...prev]; let k = (2 * Math.max(0, w - 5) + 2) % 5, added = 0, tries = 0; const used = new Set();
+  while (added < 2 && tries < 15) {
+    const p = k % 5; k++; tries++;
+    if (used.has(p) || (p > 0 && a[p] + 1 > a[p - 1])) continue;
+    a[p]++; used.add(p); added++;
+  }
+  return a;
+}
+function genPullTable(n) {
+  const t = [[6, 5, 5, 5, 5], [6, 6, 6, 5, 5], [7, 6, 6, 6, 5], [8, 7, 6, 6, 5]];
+  while (t.length < n) t.push(nextPullWeek(t[t.length - 1], t.length + 1));
+  return t;
+}
+const defaultDCfg = () => ({ start: '2026-12-21', rest: 60, pushBase: 10, squatBase: 10, pullTable: genPullTable(30) });
+const defaultDState = () => ({ pull: { week: 0, done: 0, pausedUntil: null }, push: { n: 0, pausedUntil: null },
+                               squat: { n: 0, pausedUntil: null }, log: [], cur: null });
+let dcfg = Object.assign(defaultDCfg(), load(LS.dcfg, {}));
+let dst = Object.assign(defaultDState(), load(LS.dst, {}));
+const saveDC = () => save(LS.dcfg, dcfg);
+const saveD = () => save(LS.dst, dst);
+if (!localStorage.getItem(LS.dcfg)) saveDC();
+
+/* dates (lokální čas) */
+const pad2 = n => String(n).padStart(2, '0');
+const dstr = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const todayStr = () => dstr(new Date());
+const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parseD(s); d.setDate(d.getDate() + n); return dstr(d); };
+const dowOf = s => parseD(s).getDay();
+const nextMonday = s => { const w = dowOf(s); return addDays(s, w === 0 ? 1 : 8 - w); };
+const nextTrain = s => { let x = addDays(s, 1); if (dowOf(x) === 0) x = addDays(x, 1); return x; };
+const fmtD = s => parseD(s).toLocaleDateString('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric' });
+const sum = a => a.reduce((x, y) => x + y, 0);
+
+function pullRow(i) {
+  const t = dcfg.pullTable; if (i < t.length) return t[i];
+  let a = t[t.length - 1]; for (let w = t.length + 1; w <= i + 1; w++) a = nextPullWeek(a, w); return a;
+}
+// kliky/dřepy: každý odcvičený den +1 opakování, postupně do série 1→5 a znovu
+const repTargets = (base, n) => Array.from({ length: DSETS }, (_, i) => base + Math.floor(n / DSETS) + (i < n % DSETS ? 1 : 0));
+const activeOn = (s, date) => !s.pausedUntil || date >= s.pausedUntil;
+function planFor(date) {
+  if (date < dcfg.start) return { notStarted: true, ex: planEx(dcfg.start) };
+  if (dowOf(date) === 0) return { sunday: true, ex: {} };
+  const ex = planEx(date);
+  return { ex, none: !ex.pull && !ex.push && !ex.squat };
+}
+function planEx(date) {
+  return {
+    pull: activeOn(dst.pull, date) ? [...pullRow(dst.pull.week)] : null,
+    push: activeOn(dst.push, date) ? repTargets(dcfg.pushBase, dst.push.n) : null,
+    squat: activeOn(dst.squat, date) ? repTargets(dcfg.squatBase, dst.squat.n) : null,
+  };
+}
+const statusTxt = k => k === 'pull' ? `týden ${dst.pull.week + 1} · den ${dst.pull.done + 1}/${DWEEK}` : `den ${dst[k].n + 1}`;
+
+function dFinalize(date, targets, results) {
+  const prev = JSON.parse(JSON.stringify({ pull: dst.pull, push: dst.push, squat: dst.squat }));
+  const outcome = {}, res = {};
+  for (const k of DORDER) {
+    const t = targets[k]; if (!t) continue;
+    const r = t.map((_, i) => { const v = results[k] ? results[k][i] : null; return v == null || isNaN(v) ? 0 : v; });
+    res[k] = r;
+    const fail = r.some((x, i) => x < t[i]);
+    outcome[k] = fail ? 'fail' : 'ok';
+    const s = dst[k];
+    if (k === 'pull') {
+      if (fail) { s.pausedUntil = nextMonday(date); s.done = 0; }       // zbytek týdne volno, příští týden stejný cíl
+      else { s.done++; if (s.done >= DWEEK) { s.week++; s.done = 0; } }
+    } else {
+      if (fail) s.pausedUntil = nextMonday(date);                       // zbytek týdne volno, pak od stejného cíle
+      else s.n++;
+    }
+  }
+  dst.log = dst.log.filter(l => l.date !== date);
+  dst.log.push({ date, targets, results: res, outcome, prev, ts: Date.now() });
+  dst.log.sort((a, b) => a.date < b.date ? -1 : 1);
+  dst.cur = null;
+  saveD();
+  dNotifyServer(date);
+}
+function dNotifyServer() { /* doplní se s notifikačním serverem */ }
+
+/* ---- views ---- */
+function targetsCard(ex, title) {
+  return `<div class="card">${title ? `<label class="lbl">${title}</label>` : ''}<table class="hist">${DORDER.map(k => {
+    const t = ex[k];
+    return `<tr><td>${EXN[k]}<div class="muted small">${statusTxt(k)}</div></td><td class="tgt">${t
+      ? `<b>${t.join(' · ')}</b><div class="muted small">celkem ${sum(t)}</div>`
+      : `<span class="muted">volno do ${fmtD(dst[k].pausedUntil)}</span>`}</td></tr>`;
+  }).join('')}</table></div>`;
+}
+function resultCard(l, title) {
+  return `<div class="card">${title ? `<label class="lbl">${title}</label>` : ''}<table class="hist">${DORDER.filter(k => l.targets[k]).map(k => {
+    const ok = l.outcome[k] === 'ok';
+    return `<tr><td>${EXN[k]} <span class="${ok ? 'ok' : 'fail'}">${ok ? '✓' : '✗ nesplněno'}</span>
+      <div class="muted small">cíl ${l.targets[k].join(' · ')}</div></td>
+      <td class="tgt"><b>${l.results[k].map((v, i) => `<span class="${v < l.targets[k][i] ? 'fail' : ''}">${v}</span>`).join(' · ')}</b>
+      <div class="muted small">celkem ${sum(l.results[k])}</div></td></tr>`;
+  }).join('')}</table></div>`;
+}
+function vDaily() {
+  const seg = view.data?.seg || 'today';
+  const segs = [['today', 'Dnes'], ['hist', 'Historie'], ['set', 'Nastavení']];
+  return `<div class="wrap"><h1>Daily</h1><div class="seg">${segs.map(([k, l]) =>
+    `<button data-a="dseg" data-v="${k}" class="${seg === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${seg === 'hist' ? dHist() : seg === 'set' ? dSettings() : dToday()}</div>` + tabbar('daily');
+}
+function dToday() {
+  const d = todayStr();
+  if (dst.cur && dst.cur.date !== d) { dst.cur = null; saveD(); }
+  const logged = dst.log.find(l => l.date === d);
+  const p = planFor(d);
+  if (p.notStarted) return `<div class="card"><h3>Start ${fmtD(dcfg.start)}</h3><div class="muted small">Začínáme od zítřka. Upozornění přijde v 7:00.</div></div>` + targetsCard(p.ex, 'První den');
+  if (logged) {
+    const nt = nextTrain(d);
+    return `<div class="card" style="text-align:center"><div style="font-size:40px">✅</div><h3>Dnes hotovo</h3></div>`
+      + resultCard(logged, 'Dnešní výsledky') + targetsCard(planEx(nt), 'Další trénink · ' + fmtD(nt))
+      + `<button class="block" data-a="dlogform">Opravit dnešní výsledky</button>`;
+  }
+  if (p.sunday) { const nt = nextTrain(d); return `<div class="card" style="text-align:center"><div style="font-size:40px">😌</div><h3>Neděle – volno</h3></div>` + targetsCard(planEx(nt), 'Zítra · ' + fmtD(nt)); }
+  if (p.none) { const nt = nextTrain(d); return `<div class="card"><h3>Dnes volno</h3><div class="muted small">Všechny cviky mají tento týden pauzu.</div></div>` + targetsCard(planEx(nt), 'Další trénink · ' + fmtD(nt)); }
+  let h = '';
+  if (dst.cur) {
+    const done = dst.cur.idx, n = dst.cur.steps.length;
+    h += `<button class="wk resume" data-a="dresume"><div class="name">▶ Pokračovat</div><div class="muted small">Rozcvičeno ${done}/${n} sérií</div></button>`;
+  }
+  return h + targetsCard(p.ex, 'Dnešní cíle · ' + fmtD(d))
+    + (dst.cur ? '' : `<button class="primary block big" data-a="dstart">▶ Začít cvičit</button>`)
+    + `<button class="block" data-a="dlogform" style="margin-top:10px">Zapsat výsledky (už mám odcvičeno)</button>`;
+}
+function dHist() {
+  if (!dst.log.length) return `<div class="card muted">Zatím žádný záznam.</div>`;
+  const last = dst.log[dst.log.length - 1];
+  return [...dst.log].reverse().map(l => resultCard(l, fmtD(l.date)) +
+    (l === last ? `<button class="block danger small" data-a="dundo" style="margin:-4px 0 14px">Smazat poslední záznam (vrátí progresi)</button>` : '')).join('');
+}
+function dSettings() {
+  const curW = dst.pull.week;
+  let h = `<div class="card">
+    <label class="lbl">Začátek</label><input type="date" data-dc="start" value="${dcfg.start}" style="margin-bottom:10px">
+    <div class="nums" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+      <div><label class="lbl">Pauza (s)</label><input type="number" inputmode="numeric" data-dc="rest" value="${dcfg.rest}"></div>
+      <div><label class="lbl">Kliky start</label><input type="number" inputmode="numeric" data-dc="pushBase" value="${dcfg.pushBase}"></div>
+      <div><label class="lbl">Dřepy start</label><input type="number" inputmode="numeric" data-dc="squatBase" value="${dcfg.squatBase}"></div>
+    </div></div>
+  <h2>Aktuální stav</h2><div class="card">
+    <div class="nums" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+      <div><label class="lbl">Shyby – týden</label><input type="number" inputmode="numeric" data-ds="pull.week" value="${curW + 1}"></div>
+      <div><label class="lbl">Shyby – den v týdnu</label><input type="number" inputmode="numeric" data-ds="pull.done" value="${dst.pull.done + 1}"></div>
+      <div><label class="lbl">Kliky – den</label><input type="number" inputmode="numeric" data-ds="push.n" value="${dst.push.n + 1}"></div>
+      <div><label class="lbl">Dřepy – den</label><input type="number" inputmode="numeric" data-ds="squat.n" value="${dst.squat.n + 1}"></div>
+    </div>
+    ${DORDER.filter(k => dst[k].pausedUntil && todayStr() < dst[k].pausedUntil).map(k =>
+      `<div class="row between" style="margin-top:6px"><span>${EXN[k]}: volno do ${fmtD(dst[k].pausedUntil)}</span><button class="small" data-a="dunpause" data-k="${k}">Zrušit volno</button></div>`).join('')}
+  </div>
+  <h2>Tabulka shybů</h2><p class="muted small">Týden se posune po ${DWEEK} splněných dnech. Po skončení tabulky se pokračuje podle pravidla.</p><div class="card">`;
+  dcfg.pullTable.forEach((row, i) => {
+    h += `<div class="pt ${i === curW ? 'curw' : ''}"><span>${i === curW ? '▶' : ''}T${i + 1}</span>${row.map((v, j) =>
+      `<input type="number" inputmode="numeric" data-pt="${i}-${j}" value="${v}">`).join('')}</div>`;
+  });
+  return h + `<div class="row" style="margin-top:10px"><button class="grow" data-a="dptadd">+ Přidat týden</button><button class="grow danger" data-a="dptdel">− Odebrat poslední</button></div>
+    <button class="block small" data-a="dptreset" style="margin-top:8px">Obnovit výchozí tabulku</button></div>`;
+}
+
+function dStart() {
+  const d = todayStr(), p = planFor(d);
+  if (p.notStarted || p.sunday || p.none) return;
+  const steps = [];
+  for (let r = 0; r < DSETS; r++) DORDER.forEach(k => { if (p.ex[k]) steps.push({ k, r }); });
+  const results = {}; DORDER.forEach(k => { if (p.ex[k]) results[k] = Array(DSETS).fill(null); });
+  dst.cur = { date: d, targets: p.ex, steps, idx: 0, results, restUntil: null };
+  saveD(); go('drun');
+}
+function roundGrid(c, inputs) {
+  const ks = DORDER.filter(k => c.targets[k]);
+  const curSt = c.steps[c.idx];
+  return `<table class="grid"><tr><th></th>${ks.map(k => `<th>${EXN[k]}</th>`).join('')}</tr>${Array.from({ length: DSETS }, (_, r) =>
+    `<tr><td class="muted small">${r + 1}.</td>${ks.map(k => {
+      const t = c.targets[k][r], v = c.results[k][r];
+      if (inputs) return `<td><input inputmode="numeric" pattern="[0-9]*" data-g="${k}-${r}" value="${v ?? t}"></td>`;
+      const isCur = curSt && curSt.k === k && curSt.r === r && !c.restUntil;
+      return `<td class="${isCur ? 'cur' : ''}">${v == null ? `<span class="muted">${t}</span>` : `<span class="${v < t ? 'fail' : 'ok'}">${v}</span>`}</td>`;
+    }).join('')}</tr>`).join('')}</table>`;
+}
+function vDRun() {
+  const c = dst.cur;
+  const top = `<div class="topbar"><button class="ghost" data-a="tab" data-v="daily">‹ Daily</button>
+    <div class="grow" style="text-align:center;font-weight:700">Daily · ${fmtD(c.date)}</div><span style="width:60px"></span></div>
+    <div class="progress"><div style="width:${Math.round(c.idx / c.steps.length * 100)}%"></div></div>`;
+  if (c.restUntil) {
+    const nx = c.steps[c.idx];
+    return `<div class="wrap">${top}<div class="card" style="text-align:center"><label class="lbl">Pauza</label>
+      <div class="cd" id="cd">${Math.max(0, Math.ceil((c.restUntil - Date.now()) / 1000))}</div>
+      <div class="muted">Další: <b style="color:var(--text)">${EXN[nx.k]}</b> · kolo ${nx.r + 1}/${DSETS} · cíl ${c.targets[nx.k][nx.r]}</div></div>
+      <button class="block big" data-a="dskiprest">Přeskočit pauzu ›</button>
+      <div class="card" style="margin-top:14px">${roundGrid(c)}</div></div>`;
+  }
+  const st = c.steps[c.idx], t = c.targets[st.k][st.r], v = c.results[st.k][st.r];
+  return `<div class="wrap">${top}
+    <div class="card" style="text-align:center">
+      <div class="small muted">Kolo ${st.r + 1} / ${DSETS}</div>
+      <div class="exname">${EXN[st.k]}</div>
+      <div class="bigtarget">${t}</div><div class="muted small">cíl opakování</div>
+    </div>
+    <label class="lbl">Odcvičeno</label>
+    <div class="stepper" style="margin-bottom:14px">
+      <button data-a="dstep" data-d="-1">−</button>
+      <input id="d-reps" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${v ?? t}">
+      <button data-a="dstep" data-d="1">+</button>
+    </div>
+    <button class="primary block big" data-a="dsave">✓ Uložit</button>
+    <div class="nav3"><button data-a="dback" ${c.idx === 0 ? 'disabled' : ''}>‹ Předchozí</button><button data-a="dabort">Zrušit trénink</button></div>
+    <div class="card" style="margin-top:14px">${roundGrid(c)}</div></div>`;
+}
+function vDDone() {
+  const l = dst.log.find(x => x.date === view.data?.date) || dst.log[dst.log.length - 1];
+  const nt = nextTrain(l.date);
+  const fails = DORDER.filter(k => l.outcome[k] === 'fail');
+  return `<div class="wrap"><h1>Hotovo! 💪</h1>
+    ${fails.length ? `<div class="card"><b>${fails.map(k => EXN[k]).join(', ')}</b>: cíl nesplněn – do konce týdne volno, od pondělí se cíl opakuje.</div>` : ''}
+    ${resultCard(l, 'Výsledky')}${targetsCard(planEx(nt), 'Další trénink · ' + fmtD(nt))}
+    <button class="primary block big" data-a="tab" data-v="daily">Zpět</button></div>`;
+}
+function vDLog() {
+  const d = todayStr(), p = planFor(d);
+  const logged = dst.log.find(l => l.date === d);
+  if (p.notStarted || p.sunday) return `<div class="wrap"><h1>Daily</h1><div class="card">Dnes se necvičí.</div><button class="block" data-a="tab" data-v="daily">Zpět</button></div>`;
+  // při opravě použij cíle a stav před dnešním zápisem
+  const targets = logged ? logged.targets : p.ex;
+  if (!logged && p.none) return `<div class="wrap"><h1>Daily</h1><div class="card">Dnes máš volno.</div><button class="block" data-a="tab" data-v="daily">Zpět</button></div>`;
+  const c = { targets, results: {}, steps: [], idx: -1 };
+  DORDER.forEach(k => { if (targets[k]) c.results[k] = logged ? [...logged.results[k]] : Array(DSETS).fill(null); });
+  return `<div class="wrap"><div class="topbar"><button class="ghost" data-a="tab" data-v="daily">‹ Daily</button></div>
+    <h1 style="margin-bottom:6px">${logged ? 'Opravit výsledky' : 'Cvičil jsi dnes?'}</h1>
+    <p class="muted" style="margin-top:0">${fmtD(d)} · vyplněno podle cílů, uprav co bylo jinak.</p>
+    <div class="card">${roundGrid(c, true)}</div>
+    <button class="primary block big" data-a="dlogsave">✓ Uložit výsledky</button>
+    ${logged ? '' : `<button class="block" data-a="dstart" style="margin-top:10px">Ještě ne – cvičit teď</button>`}</div>`;
+}
+function tickDRest() {
+  const c = dst.cur; if (!c || !c.restUntil) return;
+  const left = Math.ceil((c.restUntil - Date.now()) / 1000);
+  const el = document.getElementById('cd'); if (el) el.textContent = Math.max(0, left);
+  if (left <= 0) { beep(); c.restUntil = null; saveD(); render(); }
+}
+
+/* ---- displej nezhasíná během cvičení + zvuk ---- */
+let wakeLock = null;
+async function updateWakeLock() {
+  const want = (view.name === 'workout' || view.name === 'drun') && !document.hidden;
+  try {
+    if (want && !wakeLock && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!want && wakeLock) { const w = wakeLock; wakeLock = null; await w.release(); }
+  } catch (e) { wakeLock = null; }
+}
+let actx = null;
+function unlockAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+  } catch (e) {}
+}
+function beep() {
+  try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+  if (!actx) return;
+  const t0 = actx.currentTime;
+  [0, 0.3, 0.6].forEach((d, i) => {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = i === 2 ? 1320 : 880;
+    g.gain.setValueAtTime(0.0001, t0 + d);
+    g.gain.exponentialRampToValueAtTime(0.6, t0 + d + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.25);
+    o.connect(g).connect(actx.destination); o.start(t0 + d); o.stop(t0 + d + 0.27);
+  });
+}
+document.addEventListener('click', unlockAudio, true);
+
+Object.assign(A, {
+  dseg: d => go('daily', { seg: d.v }),
+  dstart: dStart,
+  dresume: () => go('drun'),
+  dlogform: () => go('dlog'),
+  dstep: d => { const i = document.getElementById('d-reps'); let v = parseInt(i.value, 10); if (isNaN(v)) v = 0; i.value = Math.max(0, v + +d.d); },
+  dsave: () => {
+    const c = dst.cur, st = c.steps[c.idx];
+    const v = parseInt(document.getElementById('d-reps').value, 10);
+    if (isNaN(v) || v < 0) { toast('Zadej počet opakování'); return; }
+    const t = c.targets[st.k][st.r];
+    c.results[st.k][st.r] = v;
+    if (v < t) toast(`Pod cílem – ${EXN[st.k]} mají do konce týdne volno`);
+    c.idx++;
+    if (c.idx >= c.steps.length) { const date = c.date; dFinalize(date, c.targets, c.results); go('ddone', { date }); return; }
+    if (c.steps[c.idx].r !== st.r) c.restUntil = Date.now() + dcfg.rest * 1000;   // po dřepech (konec kola) pauza
+    saveD(); render();
+  },
+  dskiprest: () => { dst.cur.restUntil = null; saveD(); render(); },
+  dback: () => { const c = dst.cur; if (c.idx > 0) { c.idx--; c.restUntil = null; saveD(); render(); } },
+  dabort: () => { if (!confirm('Zrušit dnešní rozcvičený trénink? Nic se neuloží.')) return; dst.cur = null; saveD(); go('daily'); },
+  dlogsave: () => {
+    const d = todayStr(), logged = dst.log.find(l => l.date === d);
+    if (logged) {          // oprava: vrať stav před dnešním zápisem a zapiš znovu
+      Object.assign(dst, JSON.parse(JSON.stringify(logged.prev)));
+      dst.log = dst.log.filter(l => l !== logged);
+    }
+    const targets = logged ? logged.targets : planFor(d).ex;
+    const results = {};
+    document.querySelectorAll('[data-g]').forEach(inp => {
+      const [k, r] = inp.dataset.g.split('-'); (results[k] = results[k] || [])[+r] = parseInt(inp.value, 10);
+    });
+    dFinalize(d, targets, results); go('ddone', { date: d });
+  },
+  dundo: () => {
+    const l = dst.log[dst.log.length - 1];
+    if (!confirm(`Smazat záznam z ${fmtD(l.date)} a vrátit progresi do stavu před ním?`)) return;
+    Object.assign(dst, JSON.parse(JSON.stringify(l.prev))); dst.log.pop(); saveD(); render();
+  },
+  dunpause: d => { dst[d.k].pausedUntil = null; saveD(); render(); },
+  dptadd: () => { const t = dcfg.pullTable; t.push(nextPullWeek(t[t.length - 1], t.length + 1)); saveDC(); render(); },
+  dptdel: () => { if (dcfg.pullTable.length > 1) { dcfg.pullTable.pop(); saveDC(); render(); } },
+  dptreset: () => { if (!confirm('Nahradit tabulku shybů výchozí?')) return; dcfg.pullTable = genPullTable(30); saveDC(); render(); },
+});
+
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-a]'); if (!t || t.disabled) return;
   const fn = A[t.dataset.a]; if (fn) fn(t.dataset, t);
@@ -624,6 +978,22 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'importfile') { importData(t.files[0]); t.value = ''; return; }
+  if (t.dataset.dc) {
+    const k = t.dataset.dc;
+    if (k === 'start') { if (t.value) dcfg.start = t.value; }
+    else { const n = parseInt(t.value, 10); if (n >= 0) dcfg[k] = n; t.value = dcfg[k]; }
+    saveDC(); return;
+  }
+  if (t.dataset.ds) {
+    const [k, f] = t.dataset.ds.split('.'); let n = parseInt(t.value, 10);
+    if (isNaN(n) || n < 1) n = 1;
+    if (f === 'done') n = Math.min(n, DWEEK);
+    dst[k][f] = n - 1; saveD(); render(); return;
+  }
+  if (t.dataset.pt) {
+    const [i, j] = t.dataset.pt.split('-').map(Number); const n = parseInt(t.value, 10);
+    if (n >= 0) dcfg.pullTable[i][j] = n; t.value = dcfg.pullTable[i][j]; saveDC(); return;
+  }
   const c = t.dataset.c; if (!c) return;
   const w = curW(); if (!w) return;
   const b = w.blocks[+t.dataset.b];
@@ -643,7 +1013,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('focusin', e => { if (e.target.matches('#in-value,#in-reps')) setTimeout(() => e.target.select(), 0); });
 
 async function exportData() {
-  const data = { app: 'workout-tracker', version: 1, exportedAt: new Date().toISOString(), plan, history };
+  const data = { app: 'workout-tracker', version: 2, exportedAt: new Date().toISOString(), plan, history, daily: { cfg: dcfg, state: dst } };
   const name = `trenink-zaloha-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([JSON.stringify(data, null, 2)], name, { type: 'application/json' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -660,14 +1030,27 @@ async function importData(f) {
     const d = JSON.parse(await f.text());
     if (!d.plan || !Array.isArray(d.plan.workouts) || !Array.isArray(d.history)) throw new Error('Neplatný soubor zálohy');
     if (!confirm(`Obnovit zálohu z ${d.exportedAt ? fmtDate(d.exportedAt) : '?'}? (${d.history.length} tréninků) Současná data se přepíšou.`)) return;
-    plan = d.plan; history = d.history; savePlan(); saveHist(); toast('Záloha obnovena'); render();
+    plan = d.plan; history = d.history; savePlan(); saveHist();
+    if (d.daily && d.daily.cfg && d.daily.state) {
+      dcfg = Object.assign(defaultDCfg(), d.daily.cfg); dst = Object.assign(defaultDState(), d.daily.state); saveDC(); saveD();
+    }
+    toast('Záloha obnovena'); render();
   } catch (e) { alert('Import selhal: ' + e.message); }
 }
 
 /* ---------- init ---------- */
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-document.addEventListener('visibilitychange', () => { if (!document.hidden && view.name === 'workout') tickRest(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && view.name === 'workout') tickRest();
+  if (!document.hidden && (view.name === 'daily' || view.name === 'drun')) render();   // nový den / doběhlá pauza
+  updateWakeLock();
+});
+// otevřeno z upozornění → rovnou zápis výsledků
+if (new URLSearchParams(location.search).get('d') === 'log') {
+  view = dst.log.find(l => l.date === todayStr()) ? { name: 'daily' } : (dst.cur ? { name: 'drun' } : { name: 'dlog' });
+  try { window.history.replaceState(null, '', location.pathname); } catch (e) {}
+}
 render();
 </script>
 </body>
