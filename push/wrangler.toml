@@ -1,0 +1,14 @@
+name = "trenink-push"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+# 7:00 pražského času = 6:00 UTC v zimě, 5:00 UTC v létě; worker si hodinu ověří sám. PO–SO.
+[triggers]
+crons = ["0 5,6 * * 1-6"]
+
+[[kv_namespaces]]
+binding = "KV"
+id = "__KV_ID__"
+
+[vars]
+VAPID_PUBLIC = "BFBmCGttLBI2c_jaDLkJk7E3rEjE9Zm6hDQQUcnhlkqgg6piHLp4BVyGns2HquUvAC1ho187glATtWTGIIbCtOg"

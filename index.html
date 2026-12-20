@@ -643,29 +643,41 @@ const DSETS = 5, DWEEK = 6;
 const DORDER = ['pull', 'push', 'squat'];
 const EXN = { pull: 'Shyby', push: 'Kliky', squat: 'Dřepy' };
 
-// Pravidlo pro shyby: týdny 1–4 dané, pak každý týden +1 do dvou sérií v pořadí 1→5 dokola;
-// série, která by přerostla předchozí, se přeskočí.
-function nextPullWeek(prev, w) {
-  const a = [...prev]; let k = (2 * Math.max(0, w - 5) + 2) % 5, added = 0, tries = 0; const used = new Set();
-  while (added < 2 && tries < 15) {
-    const p = k % 5; k++; tries++;
-    if (used.has(p) || (p > 0 && a[p] + 1 > a[p - 1])) continue;
-    a[p]++; used.add(p); added++;
+// Pravidlo pro shyby: každý týden +1 do dvou různých sérií. Přírůstky se dělí v poměru 6:4:3:2:1,
+// takže dřívější série rostou rychleji. Dostane je série, která nejvíc zaostává za svým podílem;
+// žádná série nesmí přerůst tu před ní.
+const PULL_RATIO = [6, 4, 3, 2, 1];
+const asum = a => a.reduce((x, y) => x + y, 0);
+function nextPullWeek(prev, base) {
+  const a = [...prev], rs = asum(PULL_RATIO), used = new Set();
+  const T = asum(a) - asum(base) + 2;
+  for (let k = 0; k < 2; k++) {
+    let best = -1, bd = -Infinity;
+    for (let i = 0; i < a.length; i++) {
+      if (used.has(i) || (i > 0 && a[i] + 1 > a[i - 1])) continue;
+      const d = T * PULL_RATIO[i] / rs - (a[i] - base[i]);
+      if (d > bd + 1e-9) { bd = d; best = i; }
+    }
+    if (best < 0) break;
+    a[best]++; used.add(best);
   }
   return a;
 }
 function genPullTable(n) {
-  const t = [[6, 5, 5, 5, 5], [6, 6, 6, 5, 5], [7, 6, 6, 6, 5], [8, 7, 6, 6, 5]];
-  while (t.length < n) t.push(nextPullWeek(t[t.length - 1], t.length + 1));
+  const t = [[6, 5, 5, 5, 5]];
+  while (t.length < n) t.push(nextPullWeek(t[t.length - 1], t[0]));
   return t;
 }
-const defaultDCfg = () => ({ start: '2026-12-21', rest: 60, pushBase: 10, squatBase: 10, pullTable: genPullTable(30) });
+const PULL_TABLE_VER = 2;
+const defaultDCfg = () => ({ start: '2026-12-21', rest: 60, pushBase: 10, squatBase: 10, pullTable: genPullTable(30), tableVer: PULL_TABLE_VER });
 const defaultDState = () => ({ pull: { week: 0, done: 0, pausedUntil: null }, push: { n: 0, pausedUntil: null },
                                squat: { n: 0, pausedUntil: null }, log: [], cur: null });
-let dcfg = Object.assign(defaultDCfg(), load(LS.dcfg, {}));
+const storedDCfg = load(LS.dcfg, {});
+let dcfg = Object.assign(defaultDCfg(), storedDCfg);
 let dst = Object.assign(defaultDState(), load(LS.dst, {}));
 const saveDC = () => save(LS.dcfg, dcfg);
 const saveD = () => save(LS.dst, dst);
+if (localStorage.getItem(LS.dcfg) && storedDCfg.tableVer !== PULL_TABLE_VER) { dcfg.pullTable = genPullTable(30); dcfg.tableVer = PULL_TABLE_VER; saveDC(); }
 if (!localStorage.getItem(LS.dcfg)) saveDC();
 
 /* dates (lokální čas) */
@@ -682,7 +694,7 @@ const sum = a => a.reduce((x, y) => x + y, 0);
 
 function pullRow(i) {
   const t = dcfg.pullTable; if (i < t.length) return t[i];
-  let a = t[t.length - 1]; for (let w = t.length + 1; w <= i + 1; w++) a = nextPullWeek(a, w); return a;
+  let a = t[t.length - 1]; for (let w = t.length; w <= i; w++) a = nextPullWeek(a, t[0]); return a;
 }
 // kliky/dřepy: každý odcvičený den +1 opakování, postupně do série 1→5 a znovu
 const repTargets = (base, n) => Array.from({ length: DSETS }, (_, i) => base + Math.floor(n / DSETS) + (i < n % DSETS ? 1 : 0));
@@ -727,7 +739,74 @@ function dFinalize(date, targets, results) {
   saveD();
   dNotifyServer(date);
 }
-function dNotifyServer() { /* doplní se s notifikačním serverem */ }
+/* ---- upozornění v 7:00 (server na Cloudflare) ---- */
+const PUSH_URL = '__PUSH_URL__';
+const VAPID_PUBLIC = 'BFBmCGttLBI2c_jaDLkJk7E3rEjE9Zm6hDQQUcnhlkqgg6piHLp4BVyGns2HquUvAC1ho187glATtWTGIIbCtOg';
+const pushReady = () => /^https:/.test(PUSH_URL);
+// dny, kdy upozornění nemá chodit: dnešek po zápisu + dny, kdy mají všechny cviky volno
+function dNotifyServer(date) {
+  const dates = [date];
+  for (let x = addDays(date, 1), i = 0; i < 7; i++, x = addDays(x, 1)) if (dowOf(x) !== 0 && planFor(x).none) dates.push(x);
+  reportDone(dates);
+}
+async function reportDone(dates) {
+  const pend = new Set(load('wt.push.pending', [])); dates.forEach(d => pend.add(d));
+  const list = [...pend].filter(d => d >= todayStr());
+  save('wt.push.pending', list);
+  if (!pushReady() || !list.length) return;
+  try {
+    const r = await fetch(PUSH_URL + '/done', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dates: list }) });
+    if (r.ok) save('wt.push.pending', []);
+  } catch (e) { /* bez signálu – odešle se při dalším otevření */ }
+}
+const b64uToBytes = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function pushSubscription(create) {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub && create) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(VAPID_PUBLIC) });
+  return sub;
+}
+async function registerSub(sub) {
+  const r = await fetch(PUSH_URL + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub }) });
+  if (!r.ok) throw new Error('server ' + r.status);
+}
+async function enablePush() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) {
+      alert('Upozornění fungují jen v aplikaci spuštěné z ikony na ploše (iOS 16.4 a novější).'); return;
+    }
+    if (await Notification.requestPermission() !== 'granted') { toast('Upozornění nejsou povolena'); render(); return; }
+    await registerSub(await pushSubscription(true));
+    toast('Upozornění zapnuta ✓'); render();
+  } catch (e) { alert('Nepodařilo se zapnout upozornění: ' + e.message); }
+}
+async function testPush() {
+  try {
+    const sub = await pushSubscription(false); if (!sub) { toast('Nejdřív zapni upozornění'); return; }
+    const r = await fetch(PUSH_URL + '/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub }) });
+    const j = await r.json();
+    toast(j.status >= 200 && j.status < 300 ? 'Odesláno – upozornění přijde za chvíli' : 'Chyba při odeslání (' + j.status + ')');
+  } catch (e) { alert('Test selhal: ' + e.message); }
+}
+function pushCard() {
+  if (!pushReady()) return '';
+  const standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const perm = window.Notification ? Notification.permission : 'unsupported';
+  let body;
+  if (!standalone) body = `<div class="muted small">Upozornění fungují jen v aplikaci otevřené z ikony na ploše.</div>`;
+  else if (perm === 'granted') body = `<div class="small" style="margin-bottom:10px"><span class="ok">✓ Zapnuto</span> · PO–SO v 7:00, jen když ještě nemáš zapsáno.</div>
+      <button class="block small" data-a="pushtest">Poslat zkušební upozornění</button>`;
+  else if (perm === 'denied') body = `<div class="muted small">Upozornění jsou zakázaná. Povol je v Nastavení iPhonu → Oznámení → Trénink.</div>`;
+  else body = `<button class="block primary" data-a="pushon">🔔 Zapnout upozornění</button>`;
+  return `<div class="card"><h3>Upozornění v 7:00</h3>${body}</div>`;
+}
+// při otevření: obnov odběr a pošli, co se nepovedlo odeslat
+async function pushOnOpen() {
+  if (!pushReady()) return;
+  const d = todayStr(), p = planFor(d);
+  if (dst.log.some(l => l.date === d) || p.none) reportDone([d]); else reportDone([]);
+  try { if (window.Notification && Notification.permission === 'granted') { const s = await pushSubscription(false); if (s) await registerSub(s); } } catch (e) {}
+}
 
 /* ---- views ---- */
 function targetsCard(ex, title) {
@@ -785,7 +864,7 @@ function dHist() {
 }
 function dSettings() {
   const curW = dst.pull.week;
-  let h = `<div class="card">
+  let h = pushCard() + `<div class="card">
     <label class="lbl">Začátek</label><input type="date" data-dc="start" value="${dcfg.start}" style="margin-bottom:10px">
     <div class="nums" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
       <div><label class="lbl">Pauza (s)</label><input type="number" inputmode="numeric" data-dc="rest" value="${dcfg.rest}"></div>
@@ -928,6 +1007,8 @@ document.addEventListener('click', unlockAudio, true);
 
 Object.assign(A, {
   dseg: d => go('daily', { seg: d.v }),
+  pushon: enablePush,
+  pushtest: testPush,
   dstart: dStart,
   dresume: () => go('drun'),
   dlogform: () => go('dlog'),
@@ -966,7 +1047,7 @@ Object.assign(A, {
     Object.assign(dst, JSON.parse(JSON.stringify(l.prev))); dst.log.pop(); saveD(); render();
   },
   dunpause: d => { dst[d.k].pausedUntil = null; saveD(); render(); },
-  dptadd: () => { const t = dcfg.pullTable; t.push(nextPullWeek(t[t.length - 1], t.length + 1)); saveDC(); render(); },
+  dptadd: () => { const t = dcfg.pullTable; t.push(nextPullWeek(t[t.length - 1], t[0])); saveDC(); render(); },
   dptdel: () => { if (dcfg.pullTable.length > 1) { dcfg.pullTable.pop(); saveDC(); render(); } },
   dptreset: () => { if (!confirm('Nahradit tabulku shybů výchozí?')) return; dcfg.pullTable = genPullTable(30); saveDC(); render(); },
 });
@@ -1044,8 +1125,10 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) naviga
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && view.name === 'workout') tickRest();
   if (!document.hidden && (view.name === 'daily' || view.name === 'drun')) render();   // nový den / doběhlá pauza
+  if (!document.hidden) pushOnOpen();
   updateWakeLock();
 });
+pushOnOpen();
 // otevřeno z upozornění → rovnou zápis výsledků
 if (new URLSearchParams(location.search).get('d') === 'log') {
   view = dst.log.find(l => l.date === todayStr()) ? { name: 'daily' } : (dst.cur ? { name: 'drun' } : { name: 'dlog' });
