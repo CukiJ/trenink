@@ -106,6 +106,20 @@ table.hist{width:100%;border-collapse:collapse;font-size:15px}
 table.hist td{padding:5px 0;border-bottom:1px solid var(--line)}
 table.hist td:last-child{text-align:right}
 
+/* cvičení v Daily: vše na jednu obrazovku, bez posouvání */
+html.fit,html.fit body{overflow:hidden;height:100%}
+.fitwrap{position:fixed;inset:0;max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:clamp(6px,1.4vh,12px);overflow:hidden;
+  padding:calc(env(safe-area-inset-top) + 6px) 16px calc(env(safe-area-inset-bottom) + 10px)}
+.fitwrap>*{flex:none;margin:0}
+.fitwrap .main{flex:1 1 0;min-height:0;display:flex;flex-direction:column;justify-content:center;text-align:center;padding:8px 16px;overflow:hidden}
+.fitwrap .exname{margin:2px 0;font-size:clamp(22px,4vh,32px)}
+.fitwrap .bigtarget{margin:4px 0;font-size:clamp(48px,13vh,120px)}
+.fitwrap .cd{margin:0;line-height:1.1;font-size:clamp(64px,18vh,150px)}
+.fitwrap .gridcard{padding:6px 12px}
+.fitwrap table.grid td,.fitwrap table.grid th{padding:clamp(2px,.7vh,7px) 2px}
+.fitwrap table.grid td:first-child{text-align:left}
+.fitwrap button.big{padding:clamp(12px,2vh,18px)}
+
 /* daily */
 .tgt{font-variant-numeric:tabular-nums}
 .ok{color:var(--ok)} .fail{color:var(--danger)}
@@ -347,7 +361,7 @@ function vWorkout() {
   cur.steps.forEach((s, i) => { const r = cur.results[i]; if (i !== cur.idx && s.key === st.key && r && !r.skipped) today.push({ set: s.set, ...r, metric: s.metric }); });
   const dots = Array.from({ length: st.sets }, (_, i) => {
     const s = i + 1;
-    const idx = cur.steps.findIndex(x => x.key === st.key && x.bi === st.bi && x.set === s);
+    const idx = cur.steps.findIndex(x => x.bi === st.bi && x.ei === st.ei && x.set === s);
     const cls = s === st.set ? 'cur' : (idx >= 0 && cur.results[idx] ? 'done' : '');
     return `<i class="${cls}"></i>`;
   }).join('');
@@ -369,6 +383,7 @@ function vWorkout() {
     <div class="exname">${esc(st.name)}</div>
     <div class="setno">Série ${st.set} / ${st.sets}<span class="dots">${dots}</span></div>
     <div class="target">Cíl: <b>${esc(repsTxt(st.reps))}</b> opakování</div>
+    ${canSwap() ? '<button class="small" data-a="swap" style="margin-top:12px">⇄ Změnit cvik</button>' : ''}
   </div>
   <div class="info">
     <div class="card">
@@ -408,6 +423,57 @@ function vWorkout() {
              : `<p class="muted small" style="text-align:center;margin-top:16px">Poslední série tréninku 💪</p>`}
   </div>`;
   return h;
+}
+
+// ---- změna cviku během tréninku (jen pro dnešek, plán zůstává) ----
+const canSwap = () => { const r = cur.results[cur.idx]; return !r || r.skipped; };
+function knownExercises() {           // nejdřív cviky s historií (naposledy cvičené první), pak zbytek z plánu
+  const m = new Map();
+  for (let i = history.length - 1; i >= 0; i--) for (const e of history[i].entries)
+    if (!m.has(e.key)) m.set(e.key, { key: e.key, name: e.name, metric: e.metric, hist: true });
+  plan.workouts.forEach(w => w.blocks.forEach(b => b.exercises.forEach(e => {
+    const k = keyOf(e.name); if (k && !m.has(k)) m.set(k, { key: k, name: e.name.trim(), metric: e.metric || 'kg', hist: false });
+  })));
+  return [...m.values()];
+}
+function vSwap() {
+  const st = cur.steps[cur.idx], left = st.sets - st.set + 1;
+  const item = x => {
+    const last = x.hist && lastSession(x.key), rec = x.hist && bestOf(x.key, false);
+    return `<button class="wk" style="padding:12px 16px;margin-bottom:8px" data-a="swappick" data-k="${esc(x.key)}">
+      <b>${esc(x.name)}</b><div class="muted small">${x.hist ? `Naposledy ${fmtDay(last.date)} · 🏆 ${fmtSet(rec)}` : 'Zatím bez historie'}</div></button>`;
+  };
+  const all = knownExercises().filter(x => x.key !== st.key);
+  const hist = all.filter(x => x.hist), rest = all.filter(x => !x.hist);
+  return `<div class="wrap"><div class="topbar"><button class="ghost" data-a="resume">‹ Zpět</button></div>
+    <h1 style="margin-bottom:4px">Změnit cvik</h1>
+    <p class="muted small" style="margin-top:0">Místo <b>${esc(st.name)}</b>, zbývající série: ${left}. Platí jen pro dnešní trénink.</p>
+    <div class="card"><label class="lbl" for="swap-name">Najít nebo napsat nový cvik</label>
+      <div class="row"><input id="swap-name" autocomplete="off" placeholder="Název cviku">
+      <select id="swap-metric" aria-label="Měří se" style="width:84px;flex:none"><option value="kg">kg</option><option value="s" ${st.metric === 's' ? 'selected' : ''}>čas</option></select></div>
+      <button class="primary block" id="swap-use" data-a="swapnew" style="margin-top:10px" disabled>Použít nový cvik</button></div>
+    ${hist.length ? `<section><h2>S historií</h2>${hist.map(item).join('')}</section>` : ''}
+    ${rest.length ? `<section><h2>Z plánu</h2>${rest.map(item).join('')}</section>` : ''}</div>`;
+}
+function filterSwap() {
+  const q = keyOf(document.getElementById('swap-name').value);
+  document.querySelectorAll('[data-a="swappick"]').forEach(b => { b.style.display = b.dataset.k.includes(q) ? '' : 'none'; });
+  document.querySelectorAll('.wrap section').forEach(s => { s.style.display = [...s.querySelectorAll('button')].some(b => !b.style.display) ? '' : 'none'; });
+  document.getElementById('swap-use').disabled = !q;
+}
+function swapExercise(name, metric) {
+  name = name.trim().replace(/\s+/g, ' '); const key = keyOf(name); if (!key) return;
+  const known = knownExercises().find(x => x.key === key);   // stejný název = stejná historie
+  if (known) { name = known.name; metric = known.metric; }
+  const { bi, ei, name: old } = cur.steps[cur.idx];
+  if (cur.steps.some(s => s.bi === bi && s.ei !== ei && s.key === key)) { toast('Tenhle cvik už v supersetu je'); return; }
+  cur.steps.forEach((s, i) => {
+    if (i < cur.idx || s.bi !== bi) return;
+    const r = cur.results[i];
+    if (s.ei === ei) { if (!r || r.skipped) Object.assign(s, { name, key, metric }); }
+    else if (s.partners) s.partners = s.partners.map(p => p === old ? name : p);
+  });
+  saveCur(); go('workout');
 }
 
 function vSummary() {
@@ -539,10 +605,12 @@ function vData() {
 let restTimer = null;
 function go(name, data) { view = { name, data }; render(); window.scrollTo(0, 0); }
 function render() {
+  rollWeek();
   const V = { home: vHome, workout: vWorkout, summary: vSummary, history: vHistory, session: vSession, plan: vPlan, editw: vEditWorkout, data: vData,
-              daily: vDaily, drun: vDRun, ddone: vDDone, dlog: vDLog };
-  if (view.name === 'workout' && !cur) view = { name: 'home' };
+              swap: vSwap, daily: vDaily, drun: vDRun, ddone: vDDone, dlog: vDLog };
+  if ((view.name === 'workout' || view.name === 'swap') && !cur) view = { name: 'home' };
   if (view.name === 'drun' && !dst.cur) view = { name: 'daily' };
+  document.documentElement.classList.toggle('fit', view.name === 'drun');
   $app.innerHTML = (V[view.name] || vDaily)();
   refreshDatalist();
   clearInterval(restTimer);
@@ -566,6 +634,9 @@ const A = {
     startWorkout(d.id);
   },
   resume: () => go('workout'),
+  swap: () => go('swap'),
+  swappick: d => { const x = knownExercises().find(e => e.key === d.k); if (x) swapExercise(x.name, x.metric); },
+  swapnew: () => swapExercise(document.getElementById('swap-name').value, document.getElementById('swap-metric').value),
   step: d => {
     const inp = document.getElementById(d.f === 'value' ? 'in-value' : 'in-reps');
     let v = parseNum(inp.value); if (isNaN(v)) v = 0;
@@ -639,7 +710,7 @@ const A = {
    DAILY – shyby, kliky, dřepy (PO–SO), 5 kol: shyby → kliky → dřepy → pauza
    ===================================================================== */
 LS.dcfg = 'wt.daily.cfg'; LS.dst = 'wt.daily.state';
-const DSETS = 5, DWEEK = 6;
+const DSETS = 5, DWEEK = 6, DWEEK_MIN = 5;   // týden shybů: 6 dní, stačí splnit 5 (1 vynechaný)
 const DORDER = ['pull', 'push', 'squat'];
 const EXN = { pull: 'Shyby', push: 'Kliky', squat: 'Dřepy' };
 
@@ -670,7 +741,7 @@ function genPullTable(n) {
 }
 const PULL_TABLE_VER = 2;
 const defaultDCfg = () => ({ start: '2026-12-21', rest: 60, pushBase: 10, squatBase: 10, pullTable: genPullTable(30), tableVer: PULL_TABLE_VER });
-const defaultDState = () => ({ pull: { week: 0, done: 0, pausedUntil: null }, push: { n: 0, pausedUntil: null },
+const defaultDState = () => ({ pull: { week: 0, weekStart: null, pausedUntil: null }, push: { n: 0, pausedUntil: null },
                                squat: { n: 0, pausedUntil: null }, log: [], cur: null });
 const storedDCfg = load(LS.dcfg, {});
 let dcfg = Object.assign(defaultDCfg(), storedDCfg);
@@ -688,6 +759,7 @@ const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Dat
 const addDays = (s, n) => { const d = parseD(s); d.setDate(d.getDate() + n); return dstr(d); };
 const dowOf = s => parseD(s).getDay();
 const nextMonday = s => { const w = dowOf(s); return addDays(s, w === 0 ? 1 : 8 - w); };
+const mondayOf = s => addDays(s, -((dowOf(s) + 6) % 7));
 const nextTrain = s => { let x = addDays(s, 1); if (dowOf(x) === 0) x = addDays(x, 1); return x; };
 const fmtD = s => parseD(s).toLocaleDateString('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric' });
 const sum = a => a.reduce((x, y) => x + y, 0);
@@ -699,6 +771,36 @@ function pullRow(i) {
 // kliky/dřepy: každý odcvičený den +1 opakování, postupně do série 1→5 a znovu
 const repTargets = (base, n) => Array.from({ length: DSETS }, (_, i) => base + Math.floor(n / DSETS) + (i < n % DSETS ? 1 : 0));
 const activeOn = (s, date) => !s.pausedUntil || date >= s.pausedUntil;
+// ---- týden shybů je kalendářní (PO–SO) a vyhodnocuje se ze záznamů ----
+function weekStats(ws, before) {      // before = počítej vynechané jen ze dnů před tímto datem
+  const logs = dst.log.filter(l => l.date >= ws && l.date <= addDays(ws, DWEEK - 1) && l.outcome.pull);
+  const ok = logs.filter(l => l.outcome.pull === 'ok').length;
+  const fail = logs.some(l => l.outcome.pull === 'fail');
+  let missed = 0;
+  if (before) for (let i = 0; i < DWEEK; i++) { const x = addDays(ws, i); if (x < before && !logs.some(l => l.date === x)) missed++; }
+  return { ok, fail, missed };
+}
+const weekPassed = ws => { const w = weekStats(ws); return !w.fail && w.ok >= DWEEK_MIN; };
+// index týdne tabulky platný pro dané datum (i pro náhled dalšího týdne)
+function pullWeekFor(date) {
+  const p = dst.pull;
+  return p.weekStart && mondayOf(date) > p.weekStart && weekPassed(p.weekStart) ? p.week + 1 : p.week;
+}
+// jednou za nový týden: vyhodnoť ten minulý (splněno → další týden tabulky, jinak stejný znovu)
+function rollWeek() {
+  const p = dst.pull, now = mondayOf(todayStr());
+  if (!p.weekStart) {                 // data ze starší verze (posun po 6 dnech, mohl proběhnout už v týdnu)
+    const last = [...dst.log].reverse().find(l => l.outcome.pull);
+    if (last && last.prev && p.week === last.prev.pull.week + 1 && !p.done) p.week = last.prev.pull.week;
+    p.weekStart = last ? mondayOf(last.date) : now;
+    delete p.done; saveD();
+  }
+  if (now > p.weekStart) { p.week = pullWeekFor(todayStr()); p.weekStart = now; saveD(); }
+}
+function restorePrev(l) {
+  Object.assign(dst, JSON.parse(JSON.stringify(l.prev)));
+  if (!dst.pull.weekStart) { dst.pull.weekStart = mondayOf(l.date); delete dst.pull.done; }
+}
 function planFor(date) {
   if (date < dcfg.start) return { notStarted: true, ex: planEx(dcfg.start) };
   if (dowOf(date) === 0) return { sunday: true, ex: {} };
@@ -707,12 +809,17 @@ function planFor(date) {
 }
 function planEx(date) {
   return {
-    pull: activeOn(dst.pull, date) ? [...pullRow(dst.pull.week)] : null,
+    pull: activeOn(dst.pull, date) ? [...pullRow(pullWeekFor(date))] : null,
     push: activeOn(dst.push, date) ? repTargets(dcfg.pushBase, dst.push.n) : null,
     squat: activeOn(dst.squat, date) ? repTargets(dcfg.squatBase, dst.squat.n) : null,
   };
 }
-const statusTxt = k => k === 'pull' ? `týden ${dst.pull.week + 1} · den ${dst.pull.done + 1}/${DWEEK}` : `den ${dst[k].n + 1}`;
+function statusTxt(k, date) {
+  if (k !== 'pull') return `den ${dst[k].n + 1}`;
+  const w = weekStats(mondayOf(date), date);
+  return `týden ${pullWeekFor(date) + 1} · splněno ${w.ok}/${DWEEK}` +
+    (w.fail || w.missed > DWEEK - DWEEK_MIN ? ' · týden se zopakuje' : w.missed ? ` · ${w.missed} vynechán` : '');
+}
 
 function dFinalize(date, targets, results) {
   const prev = JSON.parse(JSON.stringify({ pull: dst.pull, push: dst.push, squat: dst.squat }));
@@ -725,8 +832,7 @@ function dFinalize(date, targets, results) {
     outcome[k] = fail ? 'fail' : 'ok';
     const s = dst[k];
     if (k === 'pull') {
-      if (fail) { s.pausedUntil = nextMonday(date); s.done = 0; }       // zbytek týdne volno, příští týden stejný cíl
-      else { s.done++; if (s.done >= DWEEK) { s.week++; s.done = 0; } }
+      if (fail) s.pausedUntil = nextMonday(date);                       // zbytek týdne volno; posun týdne řeší rollWeek
     } else {
       if (fail) s.pausedUntil = nextMonday(date);                       // zbytek týdne volno, pak od stejného cíle
       else s.n++;
@@ -809,10 +915,10 @@ async function pushOnOpen() {
 }
 
 /* ---- views ---- */
-function targetsCard(ex, title) {
+function targetsCard(ex, title, date = todayStr()) {
   return `<div class="card">${title ? `<label class="lbl">${title}</label>` : ''}<table class="hist">${DORDER.map(k => {
     const t = ex[k];
-    return `<tr><td>${EXN[k]}<div class="muted small">${statusTxt(k)}</div></td><td class="tgt">${t
+    return `<tr><td>${EXN[k]}<div class="muted small">${statusTxt(k, date)}</div></td><td class="tgt">${t
       ? `<b>${t.join(' · ')}</b><div class="muted small">celkem ${sum(t)}</div>`
       : `<span class="muted">volno do ${fmtD(dst[k].pausedUntil)}</span>`}</td></tr>`;
   }).join('')}</table></div>`;
@@ -838,15 +944,15 @@ function dToday() {
   if (dst.cur && dst.cur.date !== d) { dst.cur = null; saveD(); }
   const logged = dst.log.find(l => l.date === d);
   const p = planFor(d);
-  if (p.notStarted) return `<div class="card"><h3>Start ${fmtD(dcfg.start)}</h3><div class="muted small">Začínáme od zítřka. Upozornění přijde v 7:00.</div></div>` + targetsCard(p.ex, 'První den');
+  if (p.notStarted) return `<div class="card"><h3>Start ${fmtD(dcfg.start)}</h3><div class="muted small">Začínáme od zítřka. Upozornění přijde v 7:00.</div></div>` + targetsCard(p.ex, 'První den', dcfg.start);
   if (logged) {
     const nt = nextTrain(d);
     return `<div class="card" style="text-align:center"><div style="font-size:40px">✅</div><h3>Dnes hotovo</h3></div>`
-      + resultCard(logged, 'Dnešní výsledky') + targetsCard(planEx(nt), 'Další trénink · ' + fmtD(nt))
+      + resultCard(logged, 'Dnešní výsledky') + targetsCard(planEx(nt), 'Další trénink · ' + fmtD(nt), nt)
       + `<button class="block" data-a="dlogform">Opravit dnešní výsledky</button>`;
   }
-  if (p.sunday) { const nt = nextTrain(d); return `<div class="card" style="text-align:center"><div style="font-size:40px">😌</div><h3>Neděle – volno</h3></div>` + targetsCard(planEx(nt), 'Zítra · ' + fmtD(nt)); }
-  if (p.none) { const nt = nextTrain(d); return `<div class="card"><h3>Dnes volno</h3><div class="muted small">Všechny cviky mají tento týden pauzu.</div></div>` + targetsCard(planEx(nt), 'Další trénink · ' + fmtD(nt)); }
+  if (p.sunday) { const nt = nextTrain(d); return `<div class="card" style="text-align:center"><div style="font-size:40px">😌</div><h3>Neděle – volno</h3></div>` + targetsCard(planEx(nt), 'Zítra · ' + fmtD(nt), nt); }
+  if (p.none) { const nt = nextTrain(d); return `<div class="card"><h3>Dnes volno</h3><div class="muted small">Všechny cviky mají tento týden pauzu.</div></div>` + targetsCard(planEx(nt), 'Další trénink · ' + fmtD(nt), nt); }
   let h = '';
   if (dst.cur) {
     const done = dst.cur.idx, n = dst.cur.steps.length;
@@ -874,14 +980,13 @@ function dSettings() {
   <h2>Aktuální stav</h2><div class="card">
     <div class="nums" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
       <div><label class="lbl">Shyby – týden</label><input type="number" inputmode="numeric" data-ds="pull.week" value="${curW + 1}"></div>
-      <div><label class="lbl">Shyby – den v týdnu</label><input type="number" inputmode="numeric" data-ds="pull.done" value="${dst.pull.done + 1}"></div>
       <div><label class="lbl">Kliky – den</label><input type="number" inputmode="numeric" data-ds="push.n" value="${dst.push.n + 1}"></div>
       <div><label class="lbl">Dřepy – den</label><input type="number" inputmode="numeric" data-ds="squat.n" value="${dst.squat.n + 1}"></div>
     </div>
     ${DORDER.filter(k => dst[k].pausedUntil && todayStr() < dst[k].pausedUntil).map(k =>
       `<div class="row between" style="margin-top:6px"><span>${EXN[k]}: volno do ${fmtD(dst[k].pausedUntil)}</span><button class="small" data-a="dunpause" data-k="${k}">Zrušit volno</button></div>`).join('')}
   </div>
-  <h2>Tabulka shybů</h2><p class="muted small">Týden se posune po ${DWEEK} splněných dnech. Po skončení tabulky se pokračuje podle pravidla.</p><div class="card">`;
+  <h2>Tabulka shybů</h2><p class="muted small">Týden PO–SO se posune, když splníš aspoň ${DWEEK_MIN} dní a žádný den neselžeš. Jinak se od pondělí opakuje. Po skončení tabulky se pokračuje podle pravidla.</p><div class="card">`;
   dcfg.pullTable.forEach((row, i) => {
     h += `<div class="pt ${i === curW ? 'curw' : ''}"><span>${i === curW ? '▶' : ''}T${i + 1}</span>${row.map((v, j) =>
       `<input type="number" inputmode="numeric" data-pt="${i}-${j}" value="${v}">`).join('')}</div>`;
@@ -899,16 +1004,21 @@ function dStart() {
   dst.cur = { date: d, targets: p.ex, steps, idx: 0, results, restUntil: null };
   saveD(); go('drun');
 }
-function roundGrid(c, inputs) {
+// zápis výsledků: řádky = kola
+function logGrid(c) {
   const ks = DORDER.filter(k => c.targets[k]);
-  const curSt = c.steps[c.idx];
   return `<table class="grid"><tr><th></th>${ks.map(k => `<th>${EXN[k]}</th>`).join('')}</tr>${Array.from({ length: DSETS }, (_, r) =>
-    `<tr><td class="muted small">${r + 1}.</td>${ks.map(k => {
-      const t = c.targets[k][r], v = c.results[k][r];
-      if (inputs) return `<td><input inputmode="numeric" pattern="[0-9]*" data-g="${k}-${r}" value="${v ?? t}"></td>`;
-      const isCur = curSt && curSt.k === k && curSt.r === r && !c.restUntil;
-      return `<td class="${isCur ? 'cur' : ''}">${v == null ? `<span class="muted">${t}</span>` : `<span class="${v < t ? 'fail' : 'ok'}">${v}</span>`}</td>`;
-    }).join('')}</tr>`).join('')}</table>`;
+    `<tr><td class="muted small">${r + 1}.</td>${ks.map(k =>
+      `<td><input inputmode="numeric" pattern="[0-9]*" data-g="${k}-${r}" value="${c.results[k][r] ?? c.targets[k][r]}"></td>`).join('')}</tr>`).join('')}</table>`;
+}
+// průběh při cvičení: řádky = cviky (nižší, aby se vešel na obrazovku)
+function runGrid(c) {
+  const st = c.steps[c.idx];
+  return `<div class="card gridcard"><table class="grid"><tr><th></th>${Array.from({ length: DSETS }, (_, r) => `<th>${r + 1}</th>`).join('')}</tr>${
+    DORDER.filter(k => c.targets[k]).map(k => `<tr><td class="muted small">${EXN[k]}</td>${c.targets[k].map((t, r) => {
+      const v = c.results[k][r], isCur = st.k === k && st.r === r && !c.restUntil;
+      return `<td class="${isCur ? 'cur' : ''}">${v == null ? `<span class="${isCur ? '' : 'muted'}">${t}</span>` : `<span class="${v < t ? 'fail' : 'ok'}">${v}</span>`}</td>`;
+    }).join('')}</tr>`).join('')}</table></div>`;
 }
 function vDRun() {
   const c = dst.cur;
@@ -917,28 +1027,27 @@ function vDRun() {
     <div class="progress"><div style="width:${Math.round(c.idx / c.steps.length * 100)}%"></div></div>`;
   if (c.restUntil) {
     const nx = c.steps[c.idx];
-    return `<div class="wrap">${top}<div class="card" style="text-align:center"><label class="lbl">Pauza</label>
+    return `<div class="fitwrap">${top}<div class="card main"><label class="lbl">Pauza</label>
       <div class="cd" id="cd">${Math.max(0, Math.ceil((c.restUntil - Date.now()) / 1000))}</div>
       <div class="muted">Další: <b style="color:var(--text)">${EXN[nx.k]}</b> · kolo ${nx.r + 1}/${DSETS} · cíl ${c.targets[nx.k][nx.r]}</div></div>
       <button class="block big" data-a="dskiprest">Přeskočit pauzu ›</button>
-      <div class="card" style="margin-top:14px">${roundGrid(c)}</div></div>`;
+      ${runGrid(c)}</div>`;
   }
   const st = c.steps[c.idx], t = c.targets[st.k][st.r], v = c.results[st.k][st.r];
-  return `<div class="wrap">${top}
-    <div class="card" style="text-align:center">
+  return `<div class="fitwrap">${top}
+    <div class="card main">
       <div class="small muted">Kolo ${st.r + 1} / ${DSETS}</div>
       <div class="exname">${EXN[st.k]}</div>
       <div class="bigtarget">${t}</div><div class="muted small">cíl opakování</div>
     </div>
-    <label class="lbl">Odcvičeno</label>
-    <div class="stepper" style="margin-bottom:14px">
-      <button data-a="dstep" data-d="-1">−</button>
-      <input id="d-reps" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${v ?? t}">
-      <button data-a="dstep" data-d="1">+</button>
+    <div class="stepper">
+      <button data-a="dstep" data-d="-1" aria-label="Méně">−</button>
+      <input id="d-reps" aria-label="Odcvičená opakování" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${v ?? t}">
+      <button data-a="dstep" data-d="1" aria-label="Více">+</button>
     </div>
     <button class="primary block big" data-a="dsave">✓ Uložit</button>
     <div class="nav3"><button data-a="dback" ${c.idx === 0 ? 'disabled' : ''}>‹ Předchozí</button><button data-a="dabort">Zrušit trénink</button></div>
-    <div class="card" style="margin-top:14px">${roundGrid(c)}</div></div>`;
+    ${runGrid(c)}</div>`;
 }
 function vDDone() {
   const l = dst.log.find(x => x.date === view.data?.date) || dst.log[dst.log.length - 1];
@@ -946,7 +1055,7 @@ function vDDone() {
   const fails = DORDER.filter(k => l.outcome[k] === 'fail');
   return `<div class="wrap"><h1>Hotovo! 💪</h1>
     ${fails.length ? `<div class="card"><b>${fails.map(k => EXN[k]).join(', ')}</b>: cíl nesplněn – do konce týdne volno, od pondělí se cíl opakuje.</div>` : ''}
-    ${resultCard(l, 'Výsledky')}${targetsCard(planEx(nt), 'Další trénink · ' + fmtD(nt))}
+    ${resultCard(l, 'Výsledky')}${targetsCard(planEx(nt), 'Další trénink · ' + fmtD(nt), nt)}
     <button class="primary block big" data-a="tab" data-v="daily">Zpět</button></div>`;
 }
 function vDLog() {
@@ -961,7 +1070,7 @@ function vDLog() {
   return `<div class="wrap"><div class="topbar"><button class="ghost" data-a="tab" data-v="daily">‹ Daily</button></div>
     <h1 style="margin-bottom:6px">${logged ? 'Opravit výsledky' : 'Cvičil jsi dnes?'}</h1>
     <p class="muted" style="margin-top:0">${fmtD(d)} · vyplněno podle cílů, uprav co bylo jinak.</p>
-    <div class="card">${roundGrid(c, true)}</div>
+    <div class="card">${logGrid(c)}</div>
     <button class="primary block big" data-a="dlogsave">✓ Uložit výsledky</button>
     ${logged ? '' : `<button class="block" data-a="dstart" style="margin-top:10px">Ještě ne – cvičit teď</button>`}</div>`;
 }
@@ -975,7 +1084,7 @@ function tickDRest() {
 /* ---- displej nezhasíná během cvičení + zvuk ---- */
 let wakeLock = null;
 async function updateWakeLock() {
-  const want = (view.name === 'workout' || view.name === 'drun') && !document.hidden;
+  const want = (view.name === 'workout' || view.name === 'swap' || view.name === 'drun') && !document.hidden;
   try {
     if (want && !wakeLock && 'wakeLock' in navigator) {
       wakeLock = await navigator.wakeLock.request('screen');
@@ -1031,7 +1140,7 @@ Object.assign(A, {
   dlogsave: () => {
     const d = todayStr(), logged = dst.log.find(l => l.date === d);
     if (logged) {          // oprava: vrať stav před dnešním zápisem a zapiš znovu
-      Object.assign(dst, JSON.parse(JSON.stringify(logged.prev)));
+      restorePrev(logged);
       dst.log = dst.log.filter(l => l !== logged);
     }
     const targets = logged ? logged.targets : planFor(d).ex;
@@ -1044,7 +1153,7 @@ Object.assign(A, {
   dundo: () => {
     const l = dst.log[dst.log.length - 1];
     if (!confirm(`Smazat záznam z ${fmtD(l.date)} a vrátit progresi do stavu před ním?`)) return;
-    Object.assign(dst, JSON.parse(JSON.stringify(l.prev))); dst.log.pop(); saveD(); render();
+    restorePrev(l); dst.log.pop(); saveD(); render();
   },
   dunpause: d => { dst[d.k].pausedUntil = null; saveD(); render(); },
   dptadd: () => { const t = dcfg.pullTable; t.push(nextPullWeek(t[t.length - 1], t[0])); saveDC(); render(); },
@@ -1056,6 +1165,9 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-a]'); if (!t || t.disabled) return;
   const fn = A[t.dataset.a]; if (fn) fn(t.dataset, t);
 });
+document.addEventListener('input', e => { if (e.target.id === 'swap-name') filterSwap(); });
+// Daily při cvičení: žádné posouvání ani „gumový“ efekt iOS
+document.addEventListener('touchmove', e => { if (view.name === 'drun' && e.cancelable) e.preventDefault(); }, { passive: false });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'importfile') { importData(t.files[0]); t.value = ''; return; }
@@ -1068,7 +1180,6 @@ document.addEventListener('change', e => {
   if (t.dataset.ds) {
     const [k, f] = t.dataset.ds.split('.'); let n = parseInt(t.value, 10);
     if (isNaN(n) || n < 1) n = 1;
-    if (f === 'done') n = Math.min(n, DWEEK);
     dst[k][f] = n - 1; saveD(); render(); return;
   }
   if (t.dataset.pt) {
@@ -1128,6 +1239,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) pushOnOpen();
   updateWakeLock();
 });
+rollWeek();
 pushOnOpen();
 // otevřeno z upozornění → rovnou zápis výsledků
 if (new URLSearchParams(location.search).get('d') === 'log') {
